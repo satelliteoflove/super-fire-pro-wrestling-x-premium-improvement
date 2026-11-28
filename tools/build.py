@@ -38,10 +38,18 @@ EXPECT = [
     (0xC10C01, '20e117203018'),                              # JSR $17E1 (the object list), JSR $1830 (the object loop)
     (0xC117E1, 'a00000a2feffb9f50f1869120085b8b2b8f008'),    # the object list routine
     (0xC11803, '9ba9ffff99be1084b8a00000bebc10b5aebebe10d5aeb00a'),   # ... its sort
+    (0xC118AE, '20471a'),                                    # JSR $1A47 (a figure outside the ring)
+    (0xC11A47, '64813b852c8a1869c600858cb5a6858eb5aa8590b5b48594'),   # ... its start (no priority word loaded)
+    (0xC11A9F, 'b79d1bb79a85b6eb4a4a4a290600aabd94a98592'),  # ... its loop: priority by layer
+    (0xC1A994, '003000200010'),                              # ... from this table
+    (0xC118BE, '20c323'),                                    # JSR $23C3 (a hold outside the ring)
+    (0xC123C3, '64813b852cb55b85b88a1869c600858cb5a6858eb5aa8590b5b48594'),   # ... its start
+    (0xC1253B, 'a58a0900309502'),                            # ... layer 0's priority
     (0xC118A0, '20b81c'),                                    # JSR $1CB8 in the object loop
     (0xC11CB8, '64813b852cb55b85b8'),                        # start of the routine for a pair
 ] + [(a, bytes([0xB7, p, 0x1B, 0xB7, p - 3, 0x85, 0xB6, 0x29, 0x00, 0x30, 0xC9, 0x00, l]).hex())       # its six loops
-     for a, p, l in ((0xC11D6E, 0x9D, 0x00), (0xC11E7C, 0xB1, 0x00), (0xC11F8A, 0x9D, 0x10), (0xC12098, 0xB1, 0x10), (0xC121A6, 0x9D, 0x20), (0xC122B4, 0xB1, 0x20))] + [
+     for a, p, l in ((0xC11D6E, 0x9D, 0x00), (0xC11E7C, 0xB1, 0x00), (0xC11F8A, 0x9D, 0x10), (0xC12098, 0xB1, 0x10), (0xC121A6, 0x9D, 0x20), (0xC122B4, 0xB1, 0x20),
+                     (0xC12471, 0x9D, 0x00), (0xC12554, 0xB1, 0x00), (0xC12637, 0x9D, 0x10), (0xC12748, 0xB1, 0x10), (0xC12859, 0x9D, 0x20), (0xC1296A, 0xB1, 0x20))] + [
 ]
 
 # where the patch's code goes: unused space in the original (all $FF or all $00)

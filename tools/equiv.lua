@@ -18,7 +18,7 @@ local ADDRS = {}
 for a = 0, 0x1FFF do if not (a >= 0x039E and a <= 0x059D and (a - 0x039E) % 4 >= 2) then ADDRS[#ADDRS + 1] = a end end
 for a = 0x3600, 0x3707 do ADDRS[#ADDRS + 1] = a end
 local SPRITE_SCRATCH = {{0x82, 0x83}, {0x88, 0x8B}, {0xB6, 0xB9}, {0xBE, 0xBF}}
-local IGNORES = {single = SPRITE_SCRATCH, pair = SPRITE_SCRATCH, shadow = {{0x92, 0x93}, {0x96, 0x97}},
+local IGNORES = {single = SPRITE_SCRATCH, pair = SPRITE_SCRATCH, singleout = SPRITE_SCRATCH, pairout = SPRITE_SCRATCH, shadow = {{0x92, 0x93}, {0x96, 0x97}},
                  ref = {{0x82, 0x83}, {0x88, 0x89}, {0xB6, 0xB7}, {0xBE, 0xBF}}, sort = {{0xB8, 0xB9}}}
 local labels = {}
 for line in io.lines(EQUIV_SYM) do local n, a = line:match("^(%S+) (%x+)$"); if n then labels[n] = tonumber(a, 16) end end
@@ -62,7 +62,7 @@ local function watch(name)
   local IGNORE = {}
   for _, r in ipairs(IGNORES[name] or {}) do for a = r[1], r[2] do IGNORE[a] = true end end
   local before, mid, x0
-  local draws = name == "single" or name == "pair"
+  local draws = name == "single" or name == "pair" or name == "singleout" or name == "pairout"
   emu.addMemoryCallback(function()
     before = snap(); x0 = emu.getState()["cpu.x"]; n0 = nmis
     if draws then phase = "fast" end
@@ -83,7 +83,7 @@ local function watch(name)
     local listed = {}
     if draws then
       local function w(t, a) return t[a] | (t[a + 1] << 8) end
-      local recs = {x0}; if name == "pair" then recs[2] = w(before, x0 + 0x5B) end
+      local recs = {x0}; if name == "pair" or name == "pairout" then recs[2] = w(before, x0 + 0x5B) end
       for _, rec in ipairs(recs) do
         local base = w(before, rec + 0xA6)
         if base == LISTS[1] or base == LISTS[2] then

@@ -34,6 +34,19 @@ endif
 !ObjList  = $10BC
 !SortKey  = $B8               ; (the original's scratch too)
 
+; ---- the same two routines for figures outside the ring ($6F of the record, bit 6)
+!ObjSingleOut   = $1A47
+!ObjSingleOutLoop = $1A9F
+!HookSingleOut  = $C118AE     ; JSR $1A47 in the object loop
+!ObjPairOut     = $23C3
+!HookPairOut    = $C118BE     ; JSR $23C3 in the object loop
+!PairOutLoopA0  = $2471
+!PairOutLoopB0  = $2554
+!PairOutLoopA1  = $2637
+!PairOutLoopB1  = $2748
+!PairOutLoopA2  = $2859
+!PairOutLoopB2  = $296A
+
 ; ---- direct page variables of the original sprite code (names are ours)
 !SaveS    = $2C               ; stack pointer, kept here while S is used as a spare register
 !LastX    = $28               ; x and y of the sprite last worked on
@@ -85,6 +98,9 @@ endif
 !C_ubc    = !Cache+108        ; low byte: that list's bank.  High byte: twice its sprite count, with bit 7
                               ; set until the list has been sent; 0 = nothing known
 !DrawHist = !Cache+112        ; bit 0: the match's drawing code has run this pass; bit 1: and on the pass before
+!OutMode  = !Cache+$100+112   ; the hold routine: 0 = in the ring, 1 = a hold outside it, 2 = one figure outside it
+!SaveP1   = !Cache+$100+116   ; what the two priority words held before a hold outside the ring
+!SaveP2   = !Cache+$100+120
 !OldTiles = $88               ; (long pointer and count while a list is being made)
 !OldCount2 = $B6
 ; a hold being drawn (words past what the second wrestler's block uses)
@@ -160,6 +176,10 @@ if !TEST
       JSR TestPair
   org !HookRef
       JSR TestRef
+  org !HookSingleOut
+      JSR TestSingleOut
+  org !HookPairOut
+      JSR TestPairOut
   org !HookPack
       JML TestPack
 else
@@ -169,6 +189,10 @@ else
       JSR FastPair
   org !HookRef
       JSR FastRef
+  org !HookSingleOut
+      JSR FastSingleOut
+  org !HookPairOut
+      JSR FastPairOut
   org !HookPack
       JML FastPack
 endif
@@ -617,7 +641,9 @@ FastPair:
       BPL +
 .orig:
       JMP !ObjPair
-+     STZ $81
++     LDA #$0000
+.go:  STA.w !OutMode          ; (FastPairOut comes in here)
+      STZ $81
       TSC
       STA !SaveS
       LDA $5B,X
@@ -631,6 +657,8 @@ FastPair:
       ORA !Upload+!B
       BNE .missA
       LDA !UpBase+!B
+      CLC
+      ADC.w !OutMode
       CMP.w !C_mode,Y
       BNE .missA
       %CacheCmpA(.missA)
@@ -643,6 +671,8 @@ FastPair:
       CMP.w !C_gen,Y
       BNE .miss
       LDA !UpBase
+      CLC
+      ADC.w !OutMode
       CMP.w !C_mode,Y
       BNE .miss
       %KeyCmp(!B, .miss)
@@ -655,12 +685,16 @@ FastPair:
       %Chain()
       %CachePutA()
       LDA !UpBase+!B
+      CLC
+      ADC.w !OutMode
       STA.w !C_mode,Y
       %CacheBase(!B)
       %Chain()
       LDA #$0000
       STA.w !C_start,Y
       LDA !UpBase
+      CLC
+      ADC.w !OutMode
       STA.w !C_mode,Y
       LDA.w !Gen
       STA.w !C_gen,Y
@@ -691,7 +725,22 @@ FastPair:
       STZ.w !IdxA
       STZ.w !IdxB
 .layer:
-      LDY.w !IdxA
+      LDA.w !OutMode
+      BEQ .in
+      CMP #$0002
+      BEQ .one
+      LDA #$3000              ; a hold outside the ring: layer 0 goes in front of everything;
+      LDX !Layer              ; on the other two the ropes decide between that and $2000
+      BEQ +
+      LDA #$2000
++     STA !Prio
+      STA !Prio+!B
+      BRA .in
+.one: LDA #$3000              ; one figure outside the ring: $3000, $2000, $1000 by layer
+      SEC                     ; (FastSingleOut has seen to the ropes)
+      SBC !Layer
+      STA !Prio
+.in:  LDY.w !IdxA
       BEQ +
       CPY !Count2
       BNE +
@@ -710,7 +759,11 @@ FastPair:
       BEQ .figB
       STY.w !IdxA
 .figB:
-      LDY.w !IdxB
+      LDA.w !OutMode
+      CMP #$0002
+      BNE +
+      JMP .nextL              ; a figure on its own
++     LDY.w !IdxB
       BEQ +
       CPY !CountB2
       BNE +
@@ -737,16 +790,26 @@ FastPair:
       BEQ +
       JMP .layer
 +     %CacheDone()
-      LDA !SaveS
+      LDA.w !OutMode
+      BEQ +
+      JMP OutEnd
++     LDA !SaveS
       TCS
       RTS
 .hit2:
       %CacheBase(0)
       %CacheHit()
-      RTS
+      LDA.w !OutMode
+      BEQ +
+      JMP OutHit
++     RTS
 .bailA:                       ; the original takes over in the same loop, at the same sprite
       STX !OamPtr
-      LDA !Layer
+      LDA.w !OutMode
+      BEQ +
+      STY !EdgeRet
+      JMP OutBailA
++     LDA !Layer
       BNE +
       JMP !PairLoopA0
 +     CMP #$1000
@@ -755,7 +818,10 @@ FastPair:
 +     JMP !PairLoopA2
 .bailB:
       STX !OamPtr
-      LDA !Layer
+      LDA.w !OutMode
+      BEQ +
+      JMP OutBailB
++     LDA !Layer
       BNE +
       JMP !PairLoopB0
 +     CMP #$1000
@@ -1360,6 +1426,182 @@ UploadA:
       %UploadRoutine(0, !Count2)
 UploadB:
       %UploadRoutine(!B, !CountB2)
+
+; -----------------------------------------------------------------------------------------
+; Figures outside the ring.  The originals ($C1:1A47 for one, $C1:23C3 for a hold) differ from
+; the ones for the ring only in the priority a sprite gets.
+;   A hold: layer 0 always gets $3000; on layers 1 and 2 the test against the ropes picks
+;   between $3000 and $2000.  That is the hold routine with the priority word set per layer.
+;   One figure: no test against the ropes, $3000, $2000 or $1000 by the sprite's layer, drawn
+;   in list order.  That is the hold routine too, as a hold of one, with the ropes' numbers
+;   set so that its test always comes out the same way.  Going layer by layer only gives the
+;   original's order for a list in layer order (nearly all are); the rest go to the original.
+
+; The priority of the last sprite in the list: the original for one figure leaves it behind.
+macro LastPrio()
+      LDY !Count2
+      DEY
+      DEY
+      LDA [!Tiles],Y
+      AND #$3000
+      EOR #$FFFF
+      SEC
+      ADC #$3000
+      STA !Prio
+endmacro
+
+FastSingleOut:
+      LDA $B4,X
+      BMI .orig               ; upside down: rare, the original can do it
+      LDA $B0,X
+      PHX
+      %LayerOrder()
+      PLX
+      TAY
+      BNE +
+.orig:
+      JMP !ObjSingleOut
++     STZ $81
+      TSC
+      STA !SaveS
+      %FigSetup(0, !Count2)
+      LDA #$0002
+      STA.w !OutMode
+      %CacheBase(0)
+      LDA !Upload
+      BNE .miss
+      LDA.w !C_mode,Y
+      CMP #$0001
+      BNE .miss
+      %CacheCmpA(.miss)
+      JMP .hit
+.miss:
+      %Chain()
+      %CachePutA()
+      LDA #$0001
+      STA.w !C_mode,Y
+      LDA !Upload
+      BEQ +
+      %Upload(UploadA)
++     LDA #$0001
+      STA.w !SortA
+      STZ.w !IdxA
+      STZ !Layer
+      LDA #$FFFF              ; with the ropes' numbers like this the test always picks the
+      STA !RopeXR             ; priority word.  OutEnd puts them back.
+      STZ !RopeXL
+      JMP FastPair_layer
+.hit:
+      %CacheHit()
+      %LastPrio()
+      RTS
+
+FastPairOut:
+      LDA $B4,X
+      BMI .orig
+      LDY $5B,X
+      LDA $00B4,Y
+      BPL +
+.orig:
+      JMP !ObjPairOut
++     LDA !Prio               ; the original for a hold outside the ring leaves these two alone
+      STA.w !SaveP1
+      LDA !Prio+!B
+      STA.w !SaveP2
+      LDA #$0001
+      JMP FastPair_go
+
+; the end of the hold routine for the two above.  Y = the first figure's block.
+OutEnd:
+      LDA.w !OutMode
+      CMP #$0002
+      BEQ +
+      LDA.w !SaveP1
+      STA !Prio
+      LDA.w !SaveP2
+      STA !Prio+!B
+      BRA ++
++     LDA.w !C_rope,Y
+      STA !RopeXR
+      LDA.w !C_rope+4,Y
+      STA !RopeXL
+      %LastPrio()
+++    LDA !SaveS
+      TCS
+      RTS
+OutHit:                       ; (a hold: one figure doesn't come this way)
+      LDA.w !SaveP1
+      STA !Prio
+      LDA.w !SaveP2
+      STA !Prio+!B
+      RTS
+; a sprite the fast code doesn't do: on to the original's loop, at that sprite
+OutBailA:
+      LDA.w !OutMode
+      CMP #$0002
+      BNE OutBail2
+      %CacheBase(0)
+      LDA.w !C_rope,Y
+      STA !RopeXR
+      LDA.w !C_rope+4,Y
+      STA !RopeXL
+      LDY !EdgeRet            ; (Y was the list index; kept here over CacheBase)
+      JMP !ObjSingleOutLoop
+OutBail2:
+      LDA.w !SaveP1
+      STA !Prio
+      LDA.w !SaveP2
+      STA !Prio+!B
+      LDA !Layer
+      BNE +
+      JMP !PairOutLoopA0
++     CMP #$1000
+      BNE +
+      JMP !PairOutLoopA1
++     JMP !PairOutLoopA2
+OutBailB:
+      LDA.w !SaveP1
+      STA !Prio
+      LDA.w !SaveP2
+      STA !Prio+!B
+      LDA !Layer
+      BNE +
+      JMP !PairOutLoopB0
++     CMP #$1000
+      BNE +
+      JMP !PairOutLoopB1
++     JMP !PairOutLoopB2
+
+if !TEST
+TestSingleOut:
+      PHX
+T_singleout_before:
+      NOP
+      JSR FastSingleOut
+T_singleout_mid:
+      NOP
+      LDA $01,S
+      TAX
+      JSR !ObjSingleOut
+T_singleout_after:
+      NOP
+      PLX
+      RTS
+TestPairOut:
+      PHX
+T_pairout_before:
+      NOP
+      JSR FastPairOut
+T_pairout_mid:
+      NOP
+      LDA $01,S
+      TAX
+      JSR !ObjPairOut
+T_pairout_after:
+      NOP
+      PLX
+      RTS
+endif
 
 ; -----------------------------------------------------------------------------------------
 ; The list of objects to draw, in drawing order.  The original gathers the ones in use and
