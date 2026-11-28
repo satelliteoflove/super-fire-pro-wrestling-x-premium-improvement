@@ -1,11 +1,11 @@
 {
  "phase": "2. Rewriting the hot routines",
- "doing": "Benchmarking the faster hold routine and checking it against the original over eight kinds of match",
+ "doing": "Benchmarking the upload change; profiling the long passes instruction by instruction to see what game logic can give",
  "next": [
-  "Avoid re-uploading graphics that are already in place when a pose changes",
-  "Look at game logic for more margin"
+  "Look at game logic for more margin",
+  "Tighter shadow table loop"
  ],
- "updated": "2026-11-28T02:11:40-0500",
+ "updated": "2026-11-28T02:51:16-0500",
  "done": [
   {
    "ts": "2026-11-28T00:17:19-0500",
