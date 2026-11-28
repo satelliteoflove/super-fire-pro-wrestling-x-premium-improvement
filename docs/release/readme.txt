@@ -35,7 +35,9 @@ WHAT THE PATCH CHANGES
 
   The figures come from automated testing: matches played by the computer
   against itself in Mesen 2, set up the same way on the original and the
-  patched game.
+  patched game. The table was measured with the English translation on both.
+  Without the translation the original's battle royal with Shadows on came
+  out at 78%, and the patched game's at 99.9%.
 
   "Auto" is the game's default. It turns the shadows off when there are four
   wrestlers, and the original still stuttered a little there. With the patch
