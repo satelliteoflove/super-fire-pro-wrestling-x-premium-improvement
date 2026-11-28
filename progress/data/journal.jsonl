@@ -1,0 +1,2 @@
+{"ts":"2026-11-27T23:35:37-0500","commit":"e7532b0","kind":"milestone","text":"Investigation finished. The slowdown comes from the Shadows setting: with shadows on, a four-man battle royal averages 75% speed and a tag match 81%. Most of a pass is spent building the sprite table."}
+{"ts":"2026-11-27T23:35:37-0500","commit":"e7532b0","kind":"decision","text":"Target: four wrestlers at full speed with Shadows on, on the console's own CPU (no SA-1). New routines must produce the same sprite and shadow tables as the originals, byte for byte."}

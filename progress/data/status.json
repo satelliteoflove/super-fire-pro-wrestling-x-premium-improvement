@@ -1,0 +1,11 @@
+{
+ "phase": "1. Groundwork",
+ "doing": "Setting up the build (asar), a test that proves a rewritten routine gives the same output as the original, and reading the sprite table routines in full",
+ "next": [
+  "Rewrite the single-figure sprite routine",
+  "Rewrite the two-wrestlers-in-a-hold routine",
+  "Rewrite the shadow table builder and the size-bit packing",
+  "Look at the game logic and vblank handler for what is left"
+ ],
+ "updated": "2026-11-27T23:35:37-0500"
+}
