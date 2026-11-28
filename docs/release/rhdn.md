@@ -5,7 +5,7 @@ page description and the news post come after the feedback, with 1.0.
 
 The forum doesn't render Markdown, so the post below is plain text: no tables, no Markdown
 links, and the lists are just lines that start with a dash. This is the text with Chris's own
-edits (2026-11-28), as it appears on the forum.
+edits (2026-11-28).
 
 ## Personal Projects forum post
 
@@ -22,7 +22,9 @@ Hi all,
 
 A little while back, after the Outlander SA-1 patch, SCD asked me whether anything could be done about the slowdown in Super Fire Pro Wrestling X Premium when there are four wrestlers in the ring. I didn't know the game at all, but I took a look, and I've got a patch for it now. I'd really like some help testing it before I call it 1.0.
 
-The funny part is that it didn't end up needing the SA-1 at all. It turns out most of the lost time was going to the code that draws the wrestlers, their shadows and the referee, and rewriting that code was enough. So this runs on a plain cartridge, same as the original, and nothing else about the game was changed.
+One nice thing is that it didn't end up needing the SA-1. It turns out most of the lost time was going to the code that draws the wrestlers, their shadows and the referee, and rewriting that code was enough. So this runs on a plain cartridge, same as the original, and nothing else about the game was changed.
+
+I'm glad it worked out that way, because this would have been a much harder SA-1 job than Outlander was. It's a HiROM game, and the SA-1 lays the ROM out differently in the banks this game runs its code from, so the whole ROM would have needed rearranging before the chip could do anything useful. A plain patch also runs on anything, where an SA-1 patch needs a cart or emulator that supports the chip.
 
 Below are some numbers, just because I think it helps put the improvement into perspective. These come from automated testing in Mesen 2: ten-minute matches with the computer playing against itself, and the figure is how much of full speed the game managed.
 
