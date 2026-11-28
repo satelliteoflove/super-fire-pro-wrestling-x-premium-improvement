@@ -62,6 +62,23 @@ endif
 !SlotUp   = $A93E             ; word per sprite: offset of its entry in the upload list
 !GfxOffs  = $A99A
 
+; ---- the referee ($C1:3794: his own routine, his sprite list is in RAM)
+!ObjRef         = $3794
+!ObjRefLoop     = $37D0       ; ... its per-sprite loop: Y = list pointer, $B8 = sprites left, $BA = slot index
+!HookRef        = $C11881     ; JSR $3794 in the object loop
+!RefLeft  = $B8
+!RefSlot  = $BA
+!RefAttr  = $8A               ; the original leaves the last sprite's attribute word here
+!RefKX    = $88               ; ours
+!RefKY    = $B6
+!RefY     = $BE
+
+; ---- end of a pass ($80:DCFC): the sprites' size bits, a word each at $039E up, packed
+;      four to a byte into the table the PPU gets ($037E-$039D)
+!HookPack       = $C0DD15     ; LDX #$059E : LDY #$0020, then the loop
+!PackLoop       = $80DD1B
+!PackAfter      = $80DD38     ; its RTS
+
 ; ---- shadows ($C5:6AAD builds one wrestler's window table, 32 lines)
 !HookShadow     = $C56AC5     ; LDA $B4,X : STA $90, then the loop over the lines
 !ShadowLoop     = $C56AC9     ; ... the original loop
@@ -87,12 +104,22 @@ if !TEST
       JSR TestSingle
   org !HookPair
       JSR TestPair
+  org !HookRef
+      JSR TestRef
+  org !HookPack
+      JML TestPack
 else
   org !HookSingle
       JSR FastSingle
   org !HookPair
       JSR FastPair
+  org !HookRef
+      JSR FastRef
+  org !HookPack
+      JML FastPack
 endif
+org !PackAfter
+T_pack_after:
 
 org $C16F03
 ; -----------------------------------------------------------------------------------------
@@ -490,6 +517,20 @@ T_pair_after:
       NOP
       PLX
       RTS
+TestRef:
+      PHX
+T_ref_before:
+      NOP
+      JSR FastRef
+T_ref_mid:
+      NOP
+      LDA $01,S
+      TAX
+      JSR !ObjRef
+T_ref_after:
+      NOP
+      PLX
+      RTS
 endif
 
 SpeedEnd:
@@ -645,6 +686,171 @@ T_shadow_mid:
       LDA $B4,X
       STA !ShFlip
       JML !ShadowLoop
+endif
+
+; -----------------------------------------------------------------------------------------
+; The referee.  Up to 12 sprites; the list is in RAM (bank $7E): a word of x and y offsets
+; and a word of tile and flags per sprite.  Sprite k's tile number goes by its place: slots
+; 0-7 then 16-19, two apart.  The fast path is for the usual case: not mirrored, no tiles to
+; upload, 16x16 sprites wholly on the screen.  Anything else goes to the original's loop at
+; the sprite in question, with the loop's variables as it would have them.
+function refslot(k) = select(less(k, 8), k*2, k*2+$10)
+
+macro RefSprite(k)
+      LDA.w $0002+(<k>*4),Y
+      BIT #$2000
+      BEQ ?bail               ; an 8x8 sprite
+      LDA.w $0001+(<k>*4),Y
+      AND #$00FF
+      EOR #$0080
+      CLC
+      ADC !RefKY
+      CMP #$00F0
+      BCS ?bail
+      STA !RefY
+      LDA.w $0000+(<k>*4),Y
+      AND #$00FF
+      EOR #$0080
+      ADC !RefKX              ; carry clear from the compare
+      CMP #$0100
+      BCS ?bail
+      STA.b <k>*4,X
+      LDA !RefY
+      STA.b <k>*4+1,X
+      LDA.w $0002+(<k>*4),Y
+      AND #$C000
+      ORA #$2E00+refslot(<k>)
+      STA.b <k>*4+2,X
+      LDA #$0002
+      STA.w $0220+(<k>*4),X
+      DEC !RefLeft
+      BNE ?more
+      LDA.b <k>*4+2,X
+      STA !RefAttr
+      TXA
+      CLC
+      ADC.w #(<k>+1)*4
+      STA !OamPtr
+      LDA.w #refslot(<k>+1)
+      STA !RefSlot
+      PLB
+      RTS
+?bail:
+      TYA
+      CLC
+      ADC.w #<k>*4
+      TAY
+      TXA
+      CLC
+      ADC.w #<k>*4
+      STA !OamPtr
+      LDA.w #refslot(<k>)
+      STA !RefSlot
+      JMP FastRef_bail
+?more:
+endmacro
+
+FastRef:
+      LDA $B4,X
+      ORA $A6,X
+      BEQ +
+.orig:
+      JMP !ObjRef
++     PHB
+      PEA $7E00
+      PLB
+      PLB
+      STZ !Upload
+      STZ !Flip
+      LDA $B6,X
+      SEC
+      SBC $0FA3
+      STA !FigX
+      SEC
+      SBC #$0080
+      STA !RefKX
+      LDA $B8,X
+      SEC
+      SBC $0FA5
+      STA !FigY
+      SEC
+      SBC #$0080
+      STA !RefKY
+      LDA $B0,X
+      ASL A
+      TAY
+      LDA $3C98,Y
+      ADC #$3C98
+      TAY
+      LDA $0000,Y
+      AND #$00FF
+      INY
+      CMP #$000D
+      BCC +
+      LDA #$000C
++     STA !RefLeft
+      STZ !RefSlot
+      CMP #$0000
+      BNE +
+      JMP !ObjRefLoop         ; no sprites: the original's loop does not expect it either
++
+      LDX !OamPtr
+      %RefSprite(0)
+      %RefSprite(1)
+      %RefSprite(2)
+      %RefSprite(3)
+      %RefSprite(4)
+      %RefSprite(5)
+      %RefSprite(6)
+      %RefSprite(7)
+      %RefSprite(8)
+      %RefSprite(9)
+      %RefSprite(10)
+      %RefSprite(11)
+.bail:
+      JMP !ObjRefLoop
+
+; -----------------------------------------------------------------------------------------
+; Size bits, packed: the original's arithmetic for each of the 32 bytes, last byte first as
+; it does them, without the loop around it.  A is 8 bits wide here.
+macro PackByte(g)
+      LDA.w $039E+(<g>*16)+12
+      ASL A
+      ASL A
+      ORA.w $039E+(<g>*16)+8
+      ASL A
+      ASL A
+      ORA.w $039E+(<g>*16)+4
+      ASL A
+      ASL A
+      ORA.w $039E+(<g>*16)
+      STA.w $037E+<g>
+endmacro
+
+macro PackAll()
+    !g = 31
+    while !g >= 0
+      %PackByte(!g)
+      !g #= !g-1
+    endwhile
+endmacro
+
+FastPack:
+      %PackAll()
+      LDX #$039E              ; the registers as the loop leaves them
+      LDY #$0000
+      JML !PackAfter
+
+if !TEST
+TestPack:
+T_pack_before:
+      NOP
+      %PackAll()
+T_pack_mid:
+      NOP
+      LDX #$059E
+      LDY #$0020
+      JML !PackLoop
 endif
 
 SpeedEnd2:

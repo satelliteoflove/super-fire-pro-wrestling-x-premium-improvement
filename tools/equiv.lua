@@ -16,7 +16,8 @@ local ADDRS = {}
 for a = 0, 0x1FFF do ADDRS[#ADDRS + 1] = a end
 for a = 0x3600, 0x3707 do ADDRS[#ADDRS + 1] = a end
 local SPRITE_SCRATCH = {{0x82, 0x83}, {0x88, 0x8B}, {0xB6, 0xB9}, {0xBE, 0xBF}}
-local IGNORES = {single = SPRITE_SCRATCH, pair = SPRITE_SCRATCH, shadow = {{0x92, 0x93}, {0x96, 0x97}}}
+local IGNORES = {single = SPRITE_SCRATCH, pair = SPRITE_SCRATCH, shadow = {{0x92, 0x93}, {0x96, 0x97}},
+                 ref = {{0x88, 0x89}, {0xB6, 0xB7}, {0xBE, 0xBF}}}
 local labels = {}
 for line in io.lines(EQUIV_SYM) do local n, a = line:match("^(%S+) (%x+)$"); if n then labels[n] = tonumber(a, 16) end end
 local log = io.open(OUT .. "/equiv.txt", "w")
@@ -24,10 +25,13 @@ local stats = {}
 local function snap() local t = {}; for _, a in ipairs(ADDRS) do t[a] = emu.read(a, W) end; return t end
 local function sp() return emu.getState()["cpu.sp"] end
 
--- A vblank interrupt between two copies changes memory on its own account: such a call is
+-- An interrupt (vblank or the timer's) between two copies changes memory on its own account: such a call is
 -- left out, and if it came before the first copy was put back, nothing is put back.
 local nmis = 0
-emu.addMemoryCallback(function() nmis = nmis + 1 end, emu.callbackType.exec, 0x80D1FE, 0x80D1FE, C, M)
+for _, vec in ipairs({0xFFEA, 0xFFEE}) do                -- NMI and IRQ
+  local h = emu.readWord(vec, M)
+  for _, bank in ipairs({0x00, 0x80}) do emu.addMemoryCallback(function() nmis = nmis + 1 end, emu.callbackType.exec, bank * 65536 + h, bank * 65536 + h, C, M) end
+end
 local function watch(name)
   local st = {calls = 0, bad = 0, bails = 0, interrupted = 0}; stats[name] = st
   local n0 = 0
@@ -66,7 +70,7 @@ for n in pairs(labels) do local name = n:match("^T_(.+)_before$"); if name then 
 -- how often a fast routine gave up and handed over to the original
 local bail = {}
 for n, a in pairs(labels) do
-  if n:match("_bail%a?$") or n:match("_orig$") then bail[n] = 0; emu.addMemoryCallback(function() bail[n] = bail[n] + 1 end, emu.callbackType.exec, a, a, C, M) end
+  if not n:match("^:") and (n:match("_bail%a?$") or n:match("_orig$")) then bail[n] = 0; emu.addMemoryCallback(function() bail[n] = bail[n] + 1 end, emu.callbackType.exec, a, a, C, M) end
 end
 function on_end()
   for name, st in pairs(stats) do

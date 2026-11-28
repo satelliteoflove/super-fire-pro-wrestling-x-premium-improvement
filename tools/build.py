@@ -21,6 +21,12 @@ EXPECT = [
     (0xC11943, 'b79d1bb79a85b6'),                            # its sprite loop
     (0xC56AC5, 'b5b48590b4b0b781'),                          # shadows: start of the loop over a wrestler's lines
     (0xC56B2A, 'a688a90400'),                                # ... and what follows it
+    (0xC11881, '209437'),                                    # JSR $3794 (the referee) in the object loop
+    (0xC13794, '8bf4007eababb5a6858e'),                      # start of the referee's routine
+    (0xC137D0, 'a6bab902002900c01f79a881'),                  # its sprite loop
+    (0xC1A879, '002e022e042e062e082e0a2e0c2e0e2e'),          # tile numbers for the referee's first eight sprites
+    (0xC1A899, '202e222e242e262e'),                          # ... and the other four
+    (0xC0DD15, 'a29e05a02000c2218ae90f00aae220b50c0a0a15080a0a15040a0a150088997e03d0e360'),   # size bit packing loop
     (0xC118A0, '20b81c'),                                    # JSR $1CB8 in the object loop
     (0xC11CB8, '64813b852cb55b85b8'),                        # start of the routine for a pair
 ] + [(a, bytes([0xB7, p, 0x1B, 0xB7, p - 3, 0x85, 0xB6, 0x29, 0x00, 0x30, 0xC9, 0x00, l]).hex())       # its six loops
