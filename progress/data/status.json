@@ -1,10 +1,10 @@
 {
  "phase": "2. Rewriting the hot routines",
- "doing": "Writing up the results; what is left is the game's own logic and its vblank uploads",
+ "doing": "Paused at v17 (99.9% with Shadows on, 100% on Auto), waiting to talk over where to stop",
  "next": [
-  "Talk over with Chris: release format, and whether the last 0.1% matters"
+  "Release form (BPS against which ROM), a run on real hardware"
  ],
- "updated": "2026-11-28T05:25:31-0500",
+ "updated": "2026-11-28T05:33:03-0500",
  "done": [
   {
    "ts": "2026-11-28T00:17:19-0500",
