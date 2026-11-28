@@ -32,6 +32,9 @@ EXPECT = [
     (0xC13AC7, '8d1621a92b111be2207a8402'),                  # second list
     (0xC13C75, 'c220ad8c11'),
     (0xC1A93E, '0000030006000900 0c000f0012001500 3000330036003900 3c003f0042004500'.replace(' ', '')),   # upload list offset by sprite slot
+    (0xC10B1E, '9c4c10a6beb5100a0a1502'),                    # start of the routine that works out a wrestler's graphics addresses
+    (0xC10BB7, '8d4c10b91aac95d2'),                          # ... it notes a change in $104C
+    (0xC10BEF, 'a988ee95d660'),                              # ... and its end
     (0xC118A0, '20b81c'),                                    # JSR $1CB8 in the object loop
     (0xC11CB8, '64813b852cb55b85b8'),                        # start of the routine for a pair
 ] + [(a, bytes([0xB7, p, 0x1B, 0xB7, p - 3, 0x85, 0xB6, 0x29, 0x00, 0x30, 0xC9, 0x00, l]).hex())       # its six loops

@@ -73,11 +73,17 @@ endif
 !C_pend   = !Cache+72         ; the table pointer it started at, while it is being drawn
 !EdgeRet  = $82               ; where the off-screen sprite code goes back to (scratch, free once the upload list is done)
 !C_first  = !Cache+92         ; 3 words: the figure's first table entry and its staged size
-; a hold being drawn (words past what the first wrestler's block uses)
-!SortA    = !Cache+104        ; not 0: the figure's sprite list is in layer order (LayerOrder, below)
-!SortB    = !Cache+108
-!IdxA     = !Cache+112        ; how far into its list each figure has got
-!IdxB     = !Cache+116
+; tile uploads: what is in video memory for the wrestler, as far as is known
+!C_utiles = !Cache+104        ; the sprite list (address) of the pose his tiles were last listed for
+!C_ubc    = !Cache+108        ; low byte: that list's bank.  High byte: twice its sprite count, with bit 7
+                              ; set until the list has been sent; 0 = nothing known
+!OldTiles = $88               ; (long pointer and count while a list is being made)
+!OldCount2 = $B6
+; a hold being drawn (words past what the second wrestler's block uses)
+!SortA    = !Cache+$80+112    ; not 0: the figure's sprite list is in layer order (LayerOrder, below)
+!SortB    = !Cache+$80+116
+!IdxA     = !Cache+$80+120    ; how far into its list each figure has got
+!IdxB     = !Cache+$80+124
 !C_sgen   = !Cache+76         ; shadows: the pass the wrestler's shadow table was last filled on,
 !C_sshape = !Cache+80         ; and from what: the shape, the flip, the place on screen
 !C_sflip  = !Cache+84
@@ -114,6 +120,10 @@ endif
 !UpAfter1       = $C13ABD
 !HookUp2        = $C13AC7     ; the same for the second list ($112B)
 !UpAfter2       = $C13C75
+
+; ---- $C1:0B1E works out where a wrestler's graphics are (a word per sprite kind at $C6-$D7
+;      of his record) and leaves $104C not 0 if any of them changed
+!HookBases      = $C10BEF     ; LDA #$EE88 : STA $D6,X : RTS, its end
 
 ; ---- shadows ($C5:6AAD builds one wrestler's window table, 32 lines)
 !HookShadow     = $C56AC5     ; LDA $B4,X : STA $90, then the loop over the lines
@@ -156,6 +166,8 @@ else
 endif
 org !PackAfter
 T_pack_after:
+org !HookBases
+      JMP BasesHook
 org !HookUp1
       JML FastUp1
 org !HookUp2
@@ -351,68 +363,12 @@ macro FigSetup(d, count)
       REP #$20
 endmacro
 
-; The tile upload list entries for a figure's sprites (all of them, or those of !Layer).
-; Clobbers X, Y and S.  The arithmetic is the original's.
-macro UploadList(d, count, layered)
-      LDY #$0000
-?next:
-      LDA [!Tiles+<d>],Y
-    if <layered>
-      AND #$3000
-      CMP !Layer
-      BNE ?step
-      LDA [!Tiles+<d>],Y
-    endif
-      XBA
-      AND #$000F
-      ASL A
-      TAX
-      LDA !Upload+<d>
-      CLC
-      ADC !SlotUp,Y
-      TCS
-      TXA
-      ADC !UpBase+<d>
-      TAX
-      LDA $00,X
-      STA $82
-      LDA [!Tiles+<d>],Y
-      AND #$00FF
-      ASL A
-      TAX
-      LDA !GfxOffs,X
-      ADC $81
-      STA $00,S
-      ORA #$0200
-      STA $18,S
-      SEP #$20
-      TDC
-      ADC $83
-      STA $02,S
-      STA $1A,S
-      REP #$20
-?step:
-      INY
-      INY
-      CPY <count>
-      BNE ?next
-    if <layered>
-      LDA !Layer
-      BNE ?ret                ; once per figure is enough
-    endif
-      ; The list has room for 16 sprites and the vblank handler sends all 32 of its entries
-      ; every time, the ones this pose has no sprite for with whatever an earlier pose (of any
-      ; wrestler) left in them.  No sprite shows those tiles.  Zero them, and the handler
-      ; (FastUp, below) skips them.
-      LDA <count>
-      CMP #$0021
-      BCS ?ret
-      TAX
+; The tile upload list for a figure whose pose changed (UploadA / UploadB, further down).
+; In: Y = the figure's block.  Clobbers X, Y, S and the sprite scratch.
+macro Upload(routine)
       LDA.w #?ret
       STA !P30
-      LDY !Upload+<d>
-      LDA #$0000
-      JMP (ZeroTab,X)
+      JMP <routine>
 ?ret:
 endmacro
 
@@ -513,6 +469,18 @@ macro CachePutA()
       LDA !RopeYL : STA.w !C_rope+12,Y
 endmacro
 
+; What is known of a wrestler's tiles in video memory holds only while every pass since has
+; come through here: any other routine may have listed new ones.  Y = his block.
+macro Chain()
+      LDA.w !Gen
+      DEC A
+      CMP.w !C_gen,Y
+      BEQ ?ok
+      LDA #$0000
+      STA.w !C_ubc,Y
+?ok:
+endmacro
+
 ; Drawn in full: make the block usable.  Not if no sprite came of it, for then the last
 ; sprite's x and y are whatever they were before.
 macro CacheDone()
@@ -593,12 +561,13 @@ FastSingle:
 +     %CacheCmpA(.miss)
       JMP .hit
 .miss:
+      %Chain()
       %CachePutA()
       LDA #$0000
       STA.w !C_mode,Y
       LDA !Upload
       BEQ +
-      %UploadList(0, !Count2, 0)
+      %Upload(UploadA)
 +     %FigConsts(0)
       LDX !OamPtr
       LDY #$0000
@@ -669,10 +638,12 @@ FastPair:
       JMP .hit2
 .miss:
       %CacheBase(0)
+      %Chain()
       %CachePutA()
       LDA !UpBase+!B
       STA.w !C_mode,Y
       %CacheBase(!B)
+      %Chain()
       LDA #$0000
       STA.w !C_start,Y
       LDA !UpBase
@@ -683,11 +654,14 @@ FastPair:
       ; The tile upload lists, whole.  (The original adds to them sprite by sprite as it draws.)
       LDA !Upload
       BEQ +
-      %UploadList(0, !Count2, 0)
+      %CacheBase(0)
+      %Upload(UploadA)
 +     LDA !Upload+!B
       BEQ +
-      %UploadList(!B, !CountB2, 0)
-+     ; Most poses have their sprites in layer order already.  Such a list is gone through
+      %CacheBase(!B)
+      %Upload(UploadB)
++     STZ !Layer
+      ; Most poses have their sprites in layer order already.  Such a list is gone through
       ; once, a layer's worth at a time; any other is searched from the top for each layer.
       LDA !UpBase
       SEC
@@ -1204,6 +1178,146 @@ FastRef:
 ; through the address in !P30 (there is no stack here).  A slot has two entries, for the
 ; top and bottom halves of its 16x16 tile, $18 apart.
 function slotup(i) = select(less(i, 8), i*3, i*3+24)
+; -----------------------------------------------------------------------------------------
+; The tile upload list for a figure whose pose changed: for each sprite, where its graphics
+; are (the arithmetic is the original's), in the list's entries for its top and bottom halves.
+;
+; The original lists every sprite, and the vblank handler sends them all.  But about four
+; sprites in ten have the same tile of the same kind as the sprite in that place had in the
+; pose before, so their graphics are in video memory already.  Those get entries of zero,
+; which the handler (FastUp) skips.  What "the pose before" was is kept in the wrestler's
+; block, and is trusted only if
+;   - the list made for it was sent (FastUp marks that),
+;   - every pass since has come through the fast routines (Chain),
+;   - none of the wrestler's graphics addresses has changed since (BasesHook),
+; and never for kind 7, whose graphics are in RAM and may have been redrawn.
+; In: Y = the figure's block, !P30 = where to go back to.  Clobbers X, Y, S.
+macro UploadRoutine(d, count)
+      STZ !OldCount2
+      LDA.w !C_ubc,Y
+      BMI ?new                ; listed, but never sent
+      STA !OldTiles+2
+      XBA
+      AND #$00FF
+      STA !OldCount2
+      LDA.w !C_utiles,Y
+      STA !OldTiles
+?new: LDA !Tiles+<d>
+      STA.w !C_utiles,Y
+      LDA <count>
+      CMP #$0021
+      BCC ?fits
+      LDA #$0000              ; (no pose has more than 16 sprites)
+      STA.w !C_ubc,Y
+      STZ !OldCount2
+      BRA ?go
+?fits:
+      SEP #$20
+      ORA #$80
+      STA.w !C_ubc+1,Y
+      LDA !Tiles+2+<d>
+      STA.w !C_ubc,Y
+      REP #$20
+?go:  LDY #$0000
+?next:
+      CPY !OldCount2
+      BCS ?send
+      LDA [!Tiles+<d>],Y
+      EOR [!OldTiles],Y
+      AND #$0FFF
+      BNE ?send
+      LDA [!Tiles+<d>],Y
+      AND #$0F00
+      CMP #$0700
+      BEQ ?send
+      LDA !Upload+<d>         ; in video memory already
+      CLC
+      ADC !SlotUp,Y
+      TCS
+      LDA #$0000
+      STA $00,S
+      STA $01,S
+      STA $18,S
+      STA $19,S
+      BRA ?step
+?send:
+      LDA [!Tiles+<d>],Y
+      XBA
+      AND #$000F
+      ASL A
+      TAX
+      LDA !Upload+<d>
+      CLC
+      ADC !SlotUp,Y
+      TCS
+      TXA
+      ADC !UpBase+<d>
+      TAX
+      LDA $00,X
+      STA $82
+      LDA [!Tiles+<d>],Y
+      AND #$00FF
+      ASL A
+      TAX
+      LDA !GfxOffs,X
+      ADC $81
+      STA $00,S
+      ORA #$0200
+      STA $18,S
+      SEP #$20
+      TDC
+      ADC $83
+      STA $02,S
+      STA $1A,S
+      REP #$20
+?step:
+      INY
+      INY
+      CPY <count>
+      BNE ?next
+      ; The list has room for 16 sprites and the vblank handler sends all 32 of its entries
+      ; every time, the ones this pose has no sprite for with whatever an earlier pose (of any
+      ; wrestler) left in them.  No sprite shows those tiles.  Zero them too.
+      LDA <count>
+      CMP #$0021
+      BCS ?ret
+      TAX
+      LDY !Upload+<d>
+      LDA #$0000
+      JMP (ZeroTab,X)
+?ret: JMP (!P30)
+endmacro
+
+UploadA:
+      %UploadRoutine(0, !Count2)
+UploadB:
+      %UploadRoutine(!B, !CountB2)
+
+; A wrestler's graphics addresses were just worked out again ($C1:0B1E, X = his record).  If
+; one changed, his tiles in video memory are no longer what the next list would say they are.
+BasesHook:
+      LDA #$EE88
+      STA $D6,X
+      LDA $104C
+      BEQ .ret
+      CPX #$0A79
+      BNE +
+      STZ.w !C_ubc
+      BRA .ret
++     CPX #$0B7D
+      BNE +
+      STZ.w !C_ubc+$80
+      BRA .ret
++     CPX #$0C81
+      BNE +
+      STZ.w !C_ubc+$100
+      BRA .ret
++     CPX #$0D85
+      BNE .ret
+      STZ.w !C_ubc+$180
+.ret: LDA #$EE88
+      RTS
+
 macro ZeroSlot(i)
 Zero<i>:
       STA.w slotup(<i>),Y
@@ -1386,6 +1500,10 @@ macro GenTick()
       STZ.w !C_start+$80
       STZ.w !C_start+$100
       STZ.w !C_start+$180
+      STZ.w !C_ubc
+      STZ.w !C_ubc+$80
+      STZ.w !C_ubc+$100
+      STZ.w !C_ubc+$180
       LDA #$FFFF              ; (no shape has this number)
       STA.w !C_sshape
       STA.w !C_sshape+$80
@@ -1464,6 +1582,27 @@ endmacro
 
 macro UpList(n, vbase, list, after)
       STA $2116
+      ; whose tiles these are: his list is being sent
+      CMP.w $0A79+$A8
+      BNE ?b
+      LDA #$8000
+      TRB.w !C_ubc
+      BRA ?z
+?b:   CMP.w $0B7D+$A8
+      BNE ?c
+      LDA #$8000
+      TRB.w !C_ubc+$80
+      BRA ?z
+?c:   CMP.w $0C81+$A8
+      BNE ?d
+      LDA #$8000
+      TRB.w !C_ubc+$100
+      BRA ?z
+?d:   CMP.w $0D85+$A8
+      BNE ?z
+      LDA #$8000
+      TRB.w !C_ubc+$180
+?z:
       LDA.w #<list>-1
       TCS
       SEP #$20
