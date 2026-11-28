@@ -54,7 +54,7 @@ for n in pairs(labels) do local name = n:match("^T_(.+)_before$"); if name then 
 -- how often a fast routine gave up and handed over to the original
 local bail = {}
 for n, a in pairs(labels) do
-  if n:match("_bail$") or n:match("_orig$") then bail[n] = 0; emu.addMemoryCallback(function() bail[n] = bail[n] + 1 end, emu.callbackType.exec, a, a, C, M) end
+  if n:match("_bail%a?$") or n:match("_orig$") then bail[n] = 0; emu.addMemoryCallback(function() bail[n] = bail[n] + 1 end, emu.callbackType.exec, a, a, C, M) end
 end
 function on_end()
   for name, st in pairs(stats) do

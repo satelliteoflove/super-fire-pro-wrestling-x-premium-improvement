@@ -19,6 +19,10 @@ EXPECT = [
     (0xC11894, '20e718'),                                    # JSR $18E7 in the object loop
     (0xC118E7, '64813b852c8a1869c600'),                      # start of the single-figure routine
     (0xC11943, 'b79d1bb79a85b6'),                            # its sprite loop
+    (0xC118A0, '20b81c'),                                    # JSR $1CB8 in the object loop
+    (0xC11CB8, '64813b852cb55b85b8'),                        # start of the routine for a pair
+] + [(a, bytes([0xB7, p, 0x1B, 0xB7, p - 3, 0x85, 0xB6, 0x29, 0x00, 0x30, 0xC9, 0x00, l]).hex())       # its six loops
+     for a, p, l in ((0xC11D6E, 0x9D, 0x00), (0xC11E7C, 0xB1, 0x00), (0xC11F8A, 0x9D, 0x10), (0xC12098, 0xB1, 0x10), (0xC121A6, 0x9D, 0x20), (0xC122B4, 0xB1, 0x20))] + [
 ]
 
 
