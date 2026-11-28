@@ -62,7 +62,26 @@ endif
 !SlotUp   = $A93E             ; word per sprite: offset of its entry in the upload list
 !GfxOffs  = $A99A
 
+; ---- shadows ($C5:6AAD builds one wrestler's window table, 32 lines)
+!HookShadow     = $C56AC5     ; LDA $B4,X : STA $90, then the loop over the lines
+!ShadowLoop     = $C56AC9     ; ... the original loop
+!ShadowAfter    = $C56B2A     ; ... and what follows it
+!ShOff    = $8C               ; wrestler's x on screen, less $80
+!ShFlip   = $90
+!ShTable  = $8A               ; where the table goes (bank $7E)
+!ShBlank  = $92               ; ours: the table entry for a line with no shadow on it
+!ShOff8   = $96               ; ours: !ShOff as a byte
+
 ; =========================================================================================
+org !HookShadow
+if !TEST
+      JML TestShadow
+else
+      JML FastShadow
+endif
+org !ShadowAfter
+T_shadow_after:
+
 if !TEST
   org !HookSingle
       JSR TestSingle
@@ -475,3 +494,158 @@ endif
 
 SpeedEnd:
 assert SpeedEnd <= $C18000
+
+; =========================================================================================
+org $C1E4D6
+; One line of a shadow.  The shape table has a word per line: right edge in the low byte,
+; left edge in the high byte, $0100 for a line with nothing on it.  The original adds the
+; wrestler's position to each edge as a 16-bit number and tests the result for the screen's
+; edges.  Here the position is known to be 0..255 (neg = 0) or -255..-1 (neg = 1) before the
+; loop starts, so both edges are done as bytes and the carry says which side of an edge they fell.
+macro ShadowLoop(mirror, neg)
+?next:
+      DEX
+      DEX
+      LDA $2600,X
+      CMP #$0100
+      BEQ ?blank
+    if <mirror>
+      LDA #$0100
+      SEC
+      SBC $2600,X
+      XBA
+    endif
+      SEP #$20
+      CLC
+      ADC !ShOff8             ; right edge
+    if <neg>
+      BCC ?none               ; left of the screen: no shadow on this line
+    else
+      BCC +
+      LDA #$FF                ; past the right side: stop at it
++
+    endif
+      XBA
+      CLC
+      ADC !ShOff8             ; left edge
+    if <neg>
+      BCS +
+      LDA #$00                ; left of the screen: start at the side
++
+    else
+      BCS ?none               ; past the right side: no shadow on this line
+    endif
+      REP #$20
+?put: STA $0000,Y
+      DEY
+      DEY
+      CPY !ShTable
+      BCS ?next
+      RTS
+?blank:
+      LDA !ShBlank
+      BRA ?put
+?none:
+      REP #$20
+      LDA #$0001
+      BRA ?put
+endmacro
+
+; Fill a wrestler's shadow table.  In: X = wrestler record, !ShOff, !ShTable, $81 set as the
+; original has them at $C5:6AC5.  Carry set on return = not done (position out of range),
+; with X untouched.
+ShadowFill:
+      LDA !ShOff
+      CLC
+      ADC #$00FF
+      CMP #$01FF
+      BCC +
+      RTS                     ; further off than a screen's width: the original's business
++     LDA $B4,X
+      STA !ShFlip
+      LDY $B0,X
+      LDA [$81],Y
+      AND #$00FF
+      INC A
+      XBA
+      LSR A
+      LSR A
+      TAX
+      PHB
+      PEA $7E00
+      PLB
+      PLB
+      LDA !ShTable
+      CLC
+      ADC #$003E
+      TAY
+      LDA !ShOff
+      BMI .neg
+      ; a line with no shadow comes out as left = position + 1, right = position
+      CMP #$00FF
+      BNE +
+      LDA #$0001
+      BRA ++
++     XBA
+      ORA !ShOff
+      INC A
+++    STA !ShBlank
+      LDA !ShOff
+      STA !ShOff8
+      BIT !ShFlip
+      BVS +
+      JSR .plain
+      BRA .ok
++     JSR .mirror
+      BRA .ok
+.neg:
+      STA !ShOff8
+      LDA #$0001
+      STA !ShBlank
+      BIT !ShFlip
+      BVS +
+      JSR .plainNeg
+      BRA .ok
++     JSR .mirrorNeg
+.ok:  PLB
+      CLC
+      RTS
+.plain:
+      %ShadowLoop(0, 0)
+.mirror:
+      %ShadowLoop(1, 0)
+.plainNeg:
+      %ShadowLoop(0, 1)
+.mirrorNeg:
+      %ShadowLoop(1, 1)
+
+FastShadow:
+      JSR ShadowFill
+      BCS .orig
+      PHB                     ; the original has the data bank at $7E from here on
+      PEA $7E00
+      PLB
+      PLB
+      JML !ShadowAfter
+.orig:
+      LDA $B4,X
+      STA !ShFlip
+      JML !ShadowLoop
+
+if !TEST
+TestShadow:
+      PHX
+T_shadow_before:
+      NOP
+      JSR ShadowFill
+      BCS +
+T_shadow_mid:
+      NOP
++     PLX
+      LDA $B4,X
+      STA !ShFlip
+      JML !ShadowLoop
+endif
+
+SpeedEnd2:
+assert SpeedEnd2 <= $C20000

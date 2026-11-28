@@ -11,33 +11,45 @@
 -- sprite code owns and nothing reads afterwards (tools/rw.lua is how that was established).
 -- EQUIV_SYM = path of the checking ROM's .sym file.  Writes OUT/equiv.txt and prints a summary.
 local C, M, W = emu.cpuType.snes, emu.memType.snesMemory, emu.memType.snesWorkRam
-local SIZE = 0x2000
-local IGNORE = {}
-for _, r in ipairs(EQUIV_IGNORE or {{0x82, 0x83}, {0x88, 0x8B}, {0xB6, 0xB9}, {0xBE, 0xBF}}) do for a = r[1], r[2] do IGNORE[a] = true end end
+-- low RAM, and the shadows' window tables
+local ADDRS = {}
+for a = 0, 0x1FFF do ADDRS[#ADDRS + 1] = a end
+for a = 0x3600, 0x3707 do ADDRS[#ADDRS + 1] = a end
+local SPRITE_SCRATCH = {{0x82, 0x83}, {0x88, 0x8B}, {0xB6, 0xB9}, {0xBE, 0xBF}}
+local IGNORES = {single = SPRITE_SCRATCH, pair = SPRITE_SCRATCH, shadow = {{0x92, 0x93}, {0x96, 0x97}}}
 local labels = {}
 for line in io.lines(EQUIV_SYM) do local n, a = line:match("^(%S+) (%x+)$"); if n then labels[n] = tonumber(a, 16) end end
 local log = io.open(OUT .. "/equiv.txt", "w")
 local stats = {}
-local function snap() local t = {}; for a = 0, SIZE - 1 do t[a] = emu.read(a, W) end; return t end
+local function snap() local t = {}; for _, a in ipairs(ADDRS) do t[a] = emu.read(a, W) end; return t end
 local function sp() return emu.getState()["cpu.sp"] end
 
+-- A vblank interrupt between two copies changes memory on its own account: such a call is
+-- left out, and if it came before the first copy was put back, nothing is put back.
+local nmis = 0
+emu.addMemoryCallback(function() nmis = nmis + 1 end, emu.callbackType.exec, 0x80D1FE, 0x80D1FE, C, M)
 local function watch(name)
-  local st = {calls = 0, bad = 0, bails = 0}; stats[name] = st
+  local st = {calls = 0, bad = 0, bails = 0, interrupted = 0}; stats[name] = st
+  local n0 = 0
+  local IGNORE = {}
+  for _, r in ipairs(IGNORES[name] or {}) do for a = r[1], r[2] do IGNORE[a] = true end end
   local before, mid, x0
   emu.addMemoryCallback(function()
-    before = snap(); x0 = emu.getState()["cpu.x"]
+    before = snap(); x0 = emu.getState()["cpu.x"]; n0 = nmis
   end, emu.callbackType.exec, labels["T_" .. name .. "_before"], labels["T_" .. name .. "_before"], C, M)
   emu.addMemoryCallback(function()
+    if nmis ~= n0 then st.interrupted = st.interrupted + 1; mid = nil; return end
     mid = snap()
-    for a = 0, SIZE - 1 do if mid[a] ~= before[a] then emu.write(a, before[a], W) end end
+    for _, a in ipairs(ADDRS) do if mid[a] ~= before[a] then emu.write(a, before[a], W) end end
   end, emu.callbackType.exec, labels["T_" .. name .. "_mid"], labels["T_" .. name .. "_mid"], C, M)
   emu.addMemoryCallback(function()
     if not mid then return end
+    if nmis ~= n0 then st.interrupted = st.interrupted + 1; mid = nil; return end
     st.calls = st.calls + 1
     local s = sp(); local diffs = {}
-    for a = 0, SIZE - 1 do
+    for _, a in ipairs(ADDRS) do
       local o = emu.read(a, W)
-      if o ~= mid[a] and not IGNORE[a] and not (a <= s and a > s - 48) then diffs[#diffs + 1] = string.format("%04X fast %02X original %02X (was %02X)", a, mid[a], o, before[a]) end
+      if o ~= mid[a] and not IGNORE[a] and not (a <= s + 2 and a > s - 48) then diffs[#diffs + 1] = string.format("%04X fast %02X original %02X (was %02X)", a, mid[a], o, before[a]) end
     end
     if #diffs > 0 then
       st.bad = st.bad + 1
@@ -58,7 +70,7 @@ for n, a in pairs(labels) do
 end
 function on_end()
   for name, st in pairs(stats) do
-    local l = string.format("%s: %d calls compared, %d differed", name, st.calls, st.bad)
+    local l = string.format("%s: %d calls compared, %d differed (%d more left out: interrupted)", name, st.calls, st.bad, st.interrupted)
     print(l); log:write(l .. "\n")
   end
   for n, c in pairs(bail) do local l = string.format("%s reached %d times", n, c); print(l); log:write(l .. "\n") end
