@@ -1,10 +1,10 @@
 {
  "phase": "2. Rewriting the hot routines",
- "doing": "Exact profile of the passes that are still late in v16 (48 in a ten-minute battle royal, 71 in a tag match)",
+ "doing": "Writing up the results; what is left is the game's own logic and its vblank uploads",
  "next": [
-  "Decide from it what is still worth rewriting"
+  "Talk over with Chris: release format, and whether the last 0.1% matters"
  ],
- "updated": "2026-11-28T04:25:24-0500",
+ "updated": "2026-11-28T05:25:31-0500",
  "done": [
   {
    "ts": "2026-11-28T00:17:19-0500",
