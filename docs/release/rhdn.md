@@ -60,3 +60,35 @@ I made this with Claude, Anthropic's AI model, working in Claude Code. Claude di
 
 Once I've gotten some feedback I'll submit it to RHDN proper as 1.0. Thanks to SCD for asking about this one, and thanks ahead of time to anyone who takes the time to try it out.
 ```
+
+## Follow-up post: what was slow, and what each change bought
+
+A reply to the post above. The speeds are the battle royal with Shadows on, from the
+build-by-build benchmarks in `progress/data/runs.jsonl`; the shares of a frame are the original's
+average pass in that match.
+
+```
+By the way, for anyone curious about what was actually slowing the game down and what was done about it, here's the short version. The numbers are for the battle royal with Shadows on, since that was the worst case.
+
+The game has a 60th of a second to get everything done for a frame. In the original, an average frame of a four-wrestler match was taking about 96% of that, so there was almost nothing to spare, and about a third of the frames ran over. Roughly 42% of the time went to building the sprites, 31% to the game's own logic (moving the wrestlers, the computer players and so on), 10% to the shadows and 10% to sending graphics to video memory.
+
+Nearly everything the patch does is in the sprite and shadow code. Here it is in rough order, with the speed the game reached after each step:
+
+[list]
+[li]Drawing a wrestler who's on his own. A wrestler is made of up to 16 sprites, and the original code worked out the same things over again for every one of them. Doing that work once per wrestler took the game from 75% to about 84%.[/li]
+[li]Drawing two wrestlers in a hold. Same idea. About 90%.[/li]
+[li]The shadows. Each shadow is built a line at a time, and that loop was rewritten. About 94%.[/li]
+[li]The referee, plus some bookkeeping the game does on the sprites at the end of every frame. About 96%.[/li]
+[li]Not redrawing what hasn't changed. About half the time, a wrestler looks exactly the way he did on the frame before, and so does his shadow, so the patch leaves them alone. About 98%.[/li]
+[li]Holds again. The original went through both wrestlers' sprite lists three times, once for each layer. Nearly all of the game's 13,808 poses already have their sprites in layer order, so once is enough. About 99%.[/li]
+[li]Graphics. When a wrestler changes pose, the game sends all of his new graphics to video memory, but over 40% of the pieces are the same ones that were already there. Leaving those out got it to 99.2%.[/li]
+[li]A bunch of smaller stuff after that: a tighter shadow loop, wrestlers outside the ring, and a shortcut for a wrestler who's completely on screen and not crossing the ropes, which is nine times out of ten. That was the last stretch, from 99.2% to 99.9%.[/li]
+[/list]
+
+A couple of things did nothing that could be measured, like a second go at the referee. One change also made the average frame quite a bit lighter without moving the speed at all, because the frames that run over are the ones where everything changes at once, and there's nothing to skip on those.
+
+So the first three changes did most of the work, and everything after that was chasing the last 5%. What's left is mostly the game's own logic, which the patch doesn't touch, and the time it takes to send new graphics to video memory, which is up to the hardware.
+
+The repository has the build-by-build numbers and a longer write-up if you want more:
+https://github.com/satelliteoflove/super-fire-pro-wrestling-x-premium-improvement
+```
