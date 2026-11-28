@@ -100,6 +100,7 @@ endif
 !DrawHist = !Cache+112        ; bit 0: the match's drawing code has run this pass; bit 1: and on the pass before
 !PlainA   = !Cache+116        ; not 0: every sprite of the figure is wholly on the screen and gets the figure's
 !PlainB   = !Cache+120        ; own priority (BoxCheck), so the short loop will do.  B: the second figure of a hold
+!FarA     = !Cache+$100+124   ; not 0: every sprite of the figure is off the screen's left or right side
 !OutMode  = !Cache+$100+112   ; the hold routine: 0 = in the ring, 1 = a hold outside it, 2 = one figure outside it
 !SaveP1   = !Cache+$100+116   ; what the two priority words held before a hold outside the ring
 !SaveP2   = !Cache+$100+120
@@ -615,6 +616,11 @@ FastSingle:
       LDA.w !PlainA
       BEQ +
       JML PlainSingle
++     LDA.w !FarA
+      BEQ +
+      LDY !Count2             ; wholly off to one side: only the last sprite leaves anything
+      DEY
+      DEY
 +     BIT !Flip
       BVC +
       JMP .mirrored
@@ -1518,7 +1524,13 @@ FastSingleOut:
 +     LDA #$0001
       STA.w !SortA
       STZ.w !IdxA
-      STZ !Layer
+      LDA.w !FarA
+      BEQ +
+      LDA !Count2             ; wholly off to one side: only the last sprite leaves anything
+      DEC A                   ; (the list is in layer order, so the last is the last drawn)
+      DEC A
+      STA.w !IdxA
++     STZ !Layer
       JMP FastPair_layer
 .hit:
       %CacheHit()
@@ -1980,10 +1992,16 @@ endif
 ; figure's own priority, then so is every sprite in it.  (BoxCheck has the reasoning.)
 ; Such a figure is drawn by the loops here, which only place the sprites.
 
-; In: the figure's variables as the setup left them, the ropes' numbers.  Sets !PlainA/B.
-; Keeps Y.  Called with JSL while S is still the stack.
-macro BoxCheck(d, flag)
+; In: the figure's variables as the setup left them, the ropes' numbers.  Sets !PlainA/B, and
+; for the first figure !FarA: every sprite is off the screen's left or right side.  (Such
+; sprites leave nothing but a staged size word, at the table pointer, which doesn't move; so
+; all that is left of the figure is what its last sprite does, and one figure on its own is
+; then drawn from its last sprite on.)  Keeps Y.  Called with JSL while S is still the stack.
+macro BoxCheck(d, flag, count, far)
       PHY
+    if <far>
+      STZ.w !FarA
+    endif
       LDA !UpBase+<d>
       SEC
       SBC #$00C6
@@ -1996,6 +2014,34 @@ macro BoxCheck(d, flag)
       ASL A
       ASL A
       TAX
+      ; The box's left and right sides on screen.  A sprite with offset s is at x + s, or
+      ; mirrored at x - s - 16; an 8x8 one 4 further (the box's far sides have that 4 in them).
+      BIT !Flip+<d>
+      BVS ?mir
+      LDA.l BoxTab,X
+      CLC
+      ADC !FigX+<d>
+      STA !KX
+      LDA.l BoxTab+2,X
+      CLC
+      ADC !FigX+<d>
+      BRA ?x
+?mir: LDA !FigX+<d>
+      SEC
+      SBC.l BoxTab+2,X
+      SEC
+      SBC #$000C
+      STA !KX
+      LDA !FigX+<d>
+      SEC
+      SBC.l BoxTab,X
+      SEC
+      SBC #$000C
+?x:   CMP #$0100              ; sprites' x have to be from 0 to 255
+      BCS ?off
+      STA !KY
+      LDA !KX
+      BMI ?no
       LDA.l BoxTab+4,X        ; top and bottom: sprites' y from 0 to 239
       CLC
       ADC !FigY+<d>
@@ -2006,47 +2052,36 @@ macro BoxCheck(d, flag)
       ADC !FigY+<d>
       CMP #$00F0
       BCS ?no
-      BIT !Flip+<d>           ; left and right: sprites' x from 0 to 255.  A sprite with offset
-      BVS ?mir                ; s is at x + s, or mirrored at x - s - 16; an 8x8 one 4 further
-      LDA.l BoxTab,X          ; (the box's far sides have that 4 in them)
-      CLC
-      ADC !FigX+<d>
-      BMI ?no
-      CLC
-      ADC #$0010
+      LDA !KX
+      ADC #$0010              ; (carry clear)
       LSR A
       STA !KX                 ; the ropes' test works on (x + 16) / 2: this is the least it can be
-      LDA.l BoxTab+2,X
+      LDA !KY
       CLC
-      ADC !FigX+<d>
-      CMP #$0100
-      BCS ?no
       ADC #$0010
       LSR A                   ; and the most
       BRA ?ropes
+?off:
+    if <far>
+      ; The right side is not on the screen.  A sprite is dropped for its x when that is from
+      ; $0100 to $FFF0; every sprite's is, if both sides of the box are and the left side is
+      ; the lesser number (the box doesn't go round the end of the numbers).
+      CMP #$FFF1
+      BCS ?no
+      CMP !KX
+      BCC ?no
+      LDA !KX
+      CMP #$0100
+      BCC ?no
+      LDA <count>
+      BEQ ?no
+      LDA #$0001
+      STA.w !FarA
+    endif
 ?no:  LDA #$0000
       STA.w <flag>
       PLY
       RTL
-?mir: LDA !FigX+<d>
-      SEC
-      SBC.l BoxTab+2,X
-      SEC
-      SBC #$000C
-      BMI ?no
-      CLC
-      ADC #$0010
-      LSR A
-      STA !KX
-      LDA !FigX+<d>
-      SEC
-      SBC.l BoxTab,X
-      SEC
-      SBC #$000C
-      CMP #$0100
-      BCS ?no
-      ADC #$0010
-      LSR A
       ; The ropes' test, for a sprite with t = (x + 16) / 2 and y:
       ;   t >= !RopeXR:  own priority if t - y + !RopeYR (+ 1 if t >= y) is negative
       ;   else t >= !RopeXL:  own priority
@@ -2082,9 +2117,9 @@ macro BoxCheck(d, flag)
 endmacro
 
 BoxCheckA:
-      %BoxCheck(0, !PlainA)
+      %BoxCheck(0, !PlainA, !Count2, 1)
 BoxCheckB:
-      %BoxCheck(!B, !PlainB)
+      %BoxCheck(!B, !PlainB, !CountB2, 0)
 
 ; One sprite: X = table pointer, Y = list index, S = its word from the tile list.
 ; clc: 1 = the carry may be set on the way in.

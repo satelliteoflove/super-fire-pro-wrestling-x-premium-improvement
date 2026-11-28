@@ -15,30 +15,31 @@ import boxes
 M = 0xFFFF
 
 
-def boxcheck(k, figx, figy, flip, xr, xl, yr, yl):
-    """the assembly, line for line; k = the kind's four words"""
-    y0 = (k[2] + figy) & M
-    if y0 & 0x8000: return False
-    if ((k[3] + figy) & M) >= 0xF0: return False
+def boxcheck(k, figx, figy, flip, xr, xl, yr, yl, n=1):
+    """the assembly, line for line; k = the kind's four words.  Returns (plain, far)."""
     if not flip:
-        a = (k[0] + figx) & M
-        if a & 0x8000: return False
-        t0 = ((a + 0x10) & M) >> 1
-        a = (k[1] + figx) & M
-        if a >= 0x100: return False
-        t1 = (a + 0x10) >> 1
+        x0 = (k[0] + figx) & M; x1 = (k[1] + figx) & M
     else:
-        a = (figx - k[1] - 12) & M
-        if a & 0x8000: return False
-        t0 = ((a + 0x10) & M) >> 1
-        a = (figx - k[0] - 12) & M
-        if a >= 0x100: return False
-        t1 = (a + 0x10) >> 1
+        x0 = (figx - k[1] - 12) & M; x1 = (figx - k[0] - 12) & M
+    if x1 >= 0x100:
+        return False, (x1 < 0xFFF1 and x1 >= x0 and x0 >= 0x100 and n != 0)
+    if x0 & 0x8000: return False, False
+    y0 = (k[2] + figy) & M
+    if y0 & 0x8000: return False, False
+    if ((k[3] + figy) & M) >= 0xF0: return False, False
+    t0 = (x0 + 0x10) >> 1; t1 = (x1 + 0x10) >> 1
     if t1 >= xr:
-        if not ((t1 - y0 + yr + 1) & 0x8000): return False
-        if (yr + 0x4000) & 0x8000: return False
-    if t0 >= xl: return True
-    return ((y0 + t0) & M) >= yl
+        if not ((t1 - y0 + yr + 1) & 0x8000): return False, False
+        if (yr + 0x4000) & 0x8000: return False, False
+    if t0 >= xl: return True, False
+    return ((y0 + t0) & M) >= yl, False
+
+
+def xdropped(sx, small, figx, flip):
+    """the original drops a sprite for its x when that is $0100 to $FFF0"""
+    k = 4 if small else 0
+    x = ((figx - sx - 16 + k) if flip else (figx + sx + k)) & M
+    return 0x100 <= x <= 0xFFF0
 
 
 def sprite(sx, sy, small, figx, figy, flip, xr, xl, yr, yl):
@@ -65,7 +66,7 @@ def main():
         if not n: continue
         for v in (1, 2, 3):
             poses.append((ki, [(sb(rom[ptr + 2 * n * v + 2 * i]), sb(rom[ptr + 2 * n * v + 2 * i + 1]), (rom[ptr + 2 * i + 1] & 15) == 8) for i in range(n)]))
-    rnd = random.Random(1); yes = bad = mixed_seen = 0
+    rnd = random.Random(1); yes = bad = fars = 0
     for c in range(cases):
         ki, sp = rnd.choice(poses); k = kinds[ki]
         flip = rnd.random() < 0.5
@@ -79,6 +80,8 @@ def main():
             elif rnd.random() < 0.5: figy = rnd.randint(60, 180)
         else:                # anything a 16-bit number can be
             figx = rnd.randint(-32768, 32767); figy = rnd.randint(-32768, 32767)
+        if rnd.random() < 0.2:   # the box just off the left or right side, or near the ends of the numbers
+            figx = rnd.choice([-16 - k[1], 256 - k[0], -16 + k[0] + 12, 256 + k[1] + 12, 0x8000, 0x7F80, 0xFF00]) + rnd.randint(-3, 3)
         figx &= M; figy &= M
         r = rnd.random()
         if r < 0.8:          # the ropes' lines somewhere through or near the figure
@@ -92,13 +95,19 @@ def main():
             xr, xl, yr, yl = (rnd.randint(0, M) for _ in range(4))
         if rnd.random() < 0.03: xr, xl = 0xFFFF, 0     # as the patch sets them for a figure outside the ring
         if rnd.random() < 0.05: yr = rnd.choice([0x7FFF - rnd.randint(0, 300), 0x8000 + rnd.randint(0, 300)]); xr = rnd.randint(0, 60)   # where the sum overflows
-        if not boxcheck(k, figx, figy, flip, xr, xl, yr, yl): continue
+        plain, far = boxcheck(k, figx, figy, flip, xr, xl, yr, yl, len(sp))
+        if far:
+            fars += 1
+            if not all(xdropped(sx, sm, figx, flip) for sx, sy, sm in sp):
+                bad += 1
+                if bad <= 5: print('WRONG (off to one side): box', k, 'fig', figx, figy, 'flip', flip)
+        if not plain: continue
         yes += 1
         res = [sprite(sx, sy, sm, figx, figy, flip, xr, xl, yr, yl) for sx, sy, sm in sp]
         if not all(r is True for r in res):
             bad += 1
             if bad <= 5: print('WRONG: box', k, 'fig', figx, figy, 'flip', flip, 'ropes', xr, xl, yr, yl, res)
-    print('%d cases, the box test said yes in %d, wrong in %d' % (cases, yes, bad))
+    print('%d cases, the box test said "plain" in %d and "off to one side" in %d, wrong in %d' % (cases, yes, fars, bad))
     sys.exit(1 if bad else 0)
 
 
