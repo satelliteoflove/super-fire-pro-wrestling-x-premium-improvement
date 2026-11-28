@@ -16,6 +16,6 @@ local prev_end = on_end
 function on_end()
   if prev_end then prev_end() end
   for _, r in ipairs(res) do
-    print(string.format("%-22s n=%5d  mean %6.3f  max %6.3f vblanks", r.name, r.n, r.n > 0 and r.tot / r.n / 357366 or 0, r.max / 357366))
+    print(string.format("%-30s n=%6d  total %9.3f  mean %6.4f  max %6.3f vblanks", r.name, r.n, r.tot / 357366, r.n > 0 and r.tot / r.n / 357366 or 0, r.max / 357366))
   end
 end

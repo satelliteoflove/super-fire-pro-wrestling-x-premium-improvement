@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Disassemble the code a coverage run actually executed (see tools/cov.lua).
 
-  tools/dis.py Outlander.sfc build/cov.txt > build/drive.lst
-  tools/dis.py Outlander.sfc build/cov.txt --top 40        # hottest routines by instruction count
+  tools/dis.py build/sfpwxp-en.sfc build/cov_br.txt > build/br.lst
+  tools/dis.py build/sfpwxp-en.sfc build/cov_br.txt --top 40        # hottest routines by instruction count
 
 Each line: address, executions, bytes, instruction.  M/X flags come from the trace, so
 immediate sizes are right.  Gaps in coverage are shown as '...'.
@@ -44,8 +44,13 @@ for ent in T.replace('\n', '|').split('|'):
 
 
 def rom_off(addr):
-    """LoROM: any bank, $8000-$FFFF."""
-    return ((addr >> 16) & 0x7F) * 0x8000 + (addr & 0x7FFF)
+    """HiROM: banks $C0-$FF (and $40-$7D) whole, $00-$3F / $80-$BF from $8000 up."""
+    return addr & 0x3FFFFF
+
+
+def is_rom(addr):
+    b = (addr >> 16) & 0x7F
+    return b < 0x7E and (b >= 0x40 or (addr & 0xFFFF) >= 0x8000)
 
 
 def decode(rom, addr, p):
@@ -86,10 +91,10 @@ def main():
     # subroutine entry points seen in the executed code
     entries = set()
     for ad, (c, p, _d, _b) in cov.items():
-        if (ad & 0xFFFF) < 0x8000: continue
+        if not is_rom(ad): continue
         ln, txt, tgt, _ = decode(rom, ad, p)
         if tgt is not None and txt[:3] in ('JSR', 'JSL'): entries.add(tgt)
-    addrs = sorted(x for x in cov if (x & 0xFFFF) >= 0x8000)
+    addrs = sorted(x for x in cov if is_rom(x))
     if a.top:
         # attribute each instruction to the nearest entry point at or below it
         es = sorted(entries); import bisect
