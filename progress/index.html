@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Four-wrestler speed patch: progress</title>
+<style>
+:root{
+  --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --line:#d6d6d6;
+  --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#f2a600; --c5:#ee7fac;
+  --gray:#8e8e8e; --onseg:#111;
+  --logic:var(--c1); --draw:var(--c2); --shadow:var(--c3); --pack:var(--c4); --nmi:var(--c5);
+  --latest:var(--c1); --orig:var(--gray);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --line:#3a3a3a;
+    --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05; --c5:#e24d8b;
+    --gray:#8a8a8a;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden}
+main{max-width:900px;margin:0 auto;padding:12px 12px 48px}
+h1{font-size:20px;margin:6px 0 2px;line-height:1.25}
+h2{font-size:17px;margin:28px 0 8px;line-height:1.3}
+h3{font-size:15px;margin:0 0 6px}
+p{margin:6px 0}
+.sub,.note{color:var(--ink2);font-size:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.grid{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:760px){.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stamp{font-size:14px;color:var(--ink2)}
+.stamp b{color:var(--ink);font-weight:600}
+.doing{font-size:16px}
+ul.plain{margin:6px 0 0;padding-left:20px}
+ul.plain li{margin:3px 0}
+.terms dt{font-weight:600;margin-top:6px}
+.terms dd{margin:0;color:var(--ink2);font-size:14px}
+/* tiles */
+.tiles{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:520px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile .name{font-size:14px;color:var(--ink2)}
+.tile .big{font-size:44px;line-height:1.1;font-weight:700;letter-spacing:-.5px;margin:2px 0}
+.tile.small .big{font-size:30px}
+.tile .row{font-size:14px;color:var(--ink2)}
+.tile .row b{color:var(--ink);font-weight:600}
+.meter{position:relative;height:10px;border-radius:5px;background:var(--grid);margin:8px 0 6px;overflow:visible}
+.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--latest)}
+.meter u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--orig);border-radius:1px;text-decoration:none}
+.meter s{position:absolute;right:0;top:-5px;bottom:-5px;width:2px;background:var(--ink);text-decoration:none}
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;margin:4px 0 8px}
+.legend span{display:inline-flex;align-items:center;gap:6px;min-height:22px}
+.sw{width:14px;height:14px;border-radius:3px;display:inline-block}
+.gl{width:30px;height:14px;display:inline-block}
+/* svg */
+svg{display:block;max-width:100%;overflow:visible}
+svg text{font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--ink)}
+svg text.halo{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+svg text.dim{fill:var(--ink2)}
+svg .g{stroke:var(--grid);stroke-width:1}
+svg .ax{stroke:var(--ink2);stroke-width:1}
+svg .tgt{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:2 4}
+svg [data-tip]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* buttons */
+.picker{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{border-color:var(--c1);box-shadow:inset 0 0 0 1px var(--c1);font-weight:600}
+/* journal */
+.j{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.j:first-child{border-top:0}
+.kind{font-size:14px;border-radius:4px;padding:0 7px;border:1px solid var(--line);border-left-width:6px;align-self:start;white-space:nowrap}
+.k-step{border-left-color:var(--gray)}.k-finding{border-left-color:var(--c1)}.k-problem{border-left-color:var(--c2)}
+.k-decision{border-left-color:var(--c3)}.k-milestone{border-left-color:var(--c4)}
+.j time{font-size:14px;color:var(--ink2);text-align:right}
+.j p{grid-column:1/-1;margin:2px 0 0}
+/* table */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--grid)}
+th{color:var(--ink2);font-weight:600;position:sticky;top:0;background:var(--surface)}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+tr:last-child td{border-bottom:0}
+/* tip */
+#tip{position:fixed;z-index:10;background:var(--ink);color:var(--page);font-size:14px;line-height:1.35;padding:7px 10px;border-radius:8px;max-width:260px;pointer-events:none;display:none;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.warn{border-left:4px solid var(--c2);padding:6px 10px;background:var(--surface);border-radius:4px;font-size:14px;margin-top:8px}
+.empty{color:var(--ink2);font-size:14px;padding:10px 0}
+</style>
+</head>
+<body>
+<main id="app"><h1>Loading...</h1></main>
+<div id="tip" role="status"></div>
+<script>
+(function(){
+'use strict';
+var SCN_ORDER=['br_on','tag_on','br_auto','tag_auto','br_off','tag_off','1v1_on','1v1_auto','1v1_off'];
+var MODE={br:'Battle royal',tag:'Tag match','1v1':'Singles'};
+var SET={on:'Shadows on',auto:'Shadows auto',off:'Shadows off'};
+var SHORT={br_on:'BR on',tag_on:'Tag on',br_auto:'BR auto',tag_auto:'Tag auto'};
+var FOUR=['br_on','tag_on','br_auto','tag_auto'];
+var SCOLOR={br_on:'--c1',tag_on:'--c2',br_auto:'--c3',tag_auto:'--c4'};
+var COMP=[['logic','Game logic','--logic'],['draw','Sprite table (draw)','--draw'],['shadow','Shadow tables','--shadow'],['pack','Size-bit packing','--pack'],['nmi','Vblank handler','--nmi']];
+
+var S={runs:[],journal:[],status:null,raw:{},ok:true,fetched:null,sel:'br_on',showAll:false,widthKey:''};
+var app=document.getElementById('app'), tip=document.getElementById('tip');
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function pct(x,d){return x==null||isNaN(x)?'n/a':(x*100).toFixed(d||0)+'%'}
+function num(x,d){return x==null||isNaN(x)?'n/a':Number(x).toFixed(d==null?2:d)}
+function ts(s){if(!s)return NaN;var t=Date.parse(s);if(!isNaN(t))return t;return Date.parse(String(s).replace(/([+-]\d\d)(\d\d)$/,'$1:$2'))}
+function ago(ms){var s=Math.max(0,Math.round(ms/1000));if(s<60)return s+' s ago';var m=Math.round(s/60);if(m<60)return m+' min ago';var h=Math.floor(m/60);if(h<48)return h+' h '+(m%60)+' min ago';return Math.round(h/24)+' days ago'}
+function when(s){var t=ts(s);if(isNaN(t))return esc(s||'');return new Date(t).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}
+function scnName(k){var p=k.split('_');return (MODE[p[0]]||p[0])+', '+(SET[p[1]]||p[1])}
+function isNum(x){return typeof x==='number'&&isFinite(x)}
+
+/* ---------- data ---------- */
+function getText(url){
+  return fetch(url+'?t='+Date.now(),{cache:'no-store'}).then(function(r){
+    if(r.status===404)return '';
+    if(!r.ok)throw new Error(r.status);
+    return r.text();
+  });
+}
+function parseJsonl(t){
+  var out=[];(t||'').split('\n').forEach(function(l){l=l.trim();if(!l)return;try{var o=JSON.parse(l);if(o&&typeof o==='object')out.push(o)}catch(e){}});return out;
+}
+function load(){
+  Promise.all([getText('data/runs.jsonl'),getText('data/journal.jsonl'),getText('data/status.json')]).then(function(a){
+    S.ok=true;S.fetched=Date.now();
+    var changed=false;
+    if(a[0]!==S.raw.runs||a[1]!==S.raw.journal||a[2]!==S.raw.status)changed=true;
+    S.raw={runs:a[0],journal:a[1],status:a[2]};
+    if(changed||S.first===undefined){
+      S.first=false;
+      S.runs=parseJsonl(a[0]).filter(function(r){return r.build&&r.scenario&&isNum(r.speed)});
+      S.runs.forEach(function(r,i){r._i=i});
+      S.runs.sort(function(x,y){var d=ts(x.ts)-ts(y.ts);return d||x._i-y._i});
+      S.journal=parseJsonl(a[1]).sort(function(x,y){return ts(y.ts)-ts(x.ts)});
+      try{S.status=a[2].trim()?JSON.parse(a[2]):null}catch(e){S.status=null}
+      render();
+    }else stampOnly();
+  }).catch(function(){S.ok=false;stampOnly()});
+}
+
+/* ---------- derived ---------- */
+function builds(){
+  var seen={},list=[];
+  S.runs.forEach(function(r){if(!seen[r.build]){seen[r.build]=1;list.push(r.build)}});
+  var i=list.indexOf('original');if(i>0){list.splice(i,1);list.unshift('original')}
+  return list;
+}
+function latestRun(b,sc){var r=null;S.runs.forEach(function(x){if(x.build===b&&x.scenario===sc)r=x});return r}
+function pair(sc){
+  var bl=builds(),orig=latestRun('original',sc),late=null,lb=null;
+  for(var i=bl.length-1;i>=0;i--){if(bl[i]==='original')continue;var r=latestRun(bl[i],sc);if(r){late=r;lb=bl[i];break}}
+  return {orig:orig,late:late,lateBuild:lb};
+}
+function scenariosWithData(){
+  var have={};S.runs.forEach(function(r){have[r.scenario]=1});
+  var l=SCN_ORDER.filter(function(k){return have[k]});
+  Object.keys(have).forEach(function(k){if(l.indexOf(k)<0)l.push(k)});
+  return l;
+}
+function newestData(){
+  var t=0;
+  S.runs.forEach(function(r){t=Math.max(t,ts(r.ts)||0)});
+  S.journal.forEach(function(r){t=Math.max(t,ts(r.ts)||0)});
+  if(S.status)t=Math.max(t,ts(S.status.updated)||0);
+  return t;
+}
+
+/* ---------- chart helpers ---------- */
+function niceTicks(lo,hi,n){
+  var span=hi-lo,raw=span/n,p=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10)),f=raw/p;
+  var step=(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p,out=[];
+  for(var v=Math.ceil(lo/step-1e-9)*step;v<=hi+1e-9;v+=step)out.push(+v.toFixed(6));
+  return out;
+}
+function chartW(cols){
+  var w=app.clientWidth-24; // inside main padding
+  var wide=window.innerWidth>=760;
+  w=(cols===2&&wide)?(w-10)/2:w;
+  return Math.max(260,Math.floor(w-26));
+}
+function tipAttr(t){return ' data-tip="'+esc(t)+'"'}
+
+/* generic line chart. series: {name,color,dash,shape,pts:[{f,y,tip}]}; xt: [{f,label}] */
+function lineChart(o){
+  var W=o.W,H=o.H||190,pl=o.pl||44,pr=o.pr||48,pt=10,pb=o.pb||30,pw=W-pl-pr,ph=H-pt-pb;
+  var ip=o.xpad==null?14:o.xpad;
+  function X(f){return pl+ip+f*(pw-2*ip)}
+  function Y(v){return pt+ph*(1-(v-o.ymin)/(o.ymax-o.ymin))}
+  var s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'chart')+'">';
+  o.yt.forEach(function(v){
+    s+='<line class="g" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/>';
+    s+='<text class="dim" x="'+(pl-6)+'" y="'+(Y(v)+5)+'" text-anchor="end">'+o.fmt(v)+'</text>';
+  });
+  s+='<line class="ax" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+(pt+ph)+'" y2="'+(pt+ph)+'"/>';
+  if(o.target!=null&&o.target>=o.ymin&&o.target<=o.ymax){
+    s+='<line class="tgt" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(o.target)+'" y2="'+Y(o.target)+'"/>';
+    if(o.targetLabel)s+='<text class="dim" x="'+(pl+4)+'" y="'+(Y(o.target)-5)+'">'+esc(o.targetLabel)+'</text>';
+  }
+  o.xt.forEach(function(t){s+='<text class="dim" x="'+X(t.f)+'" y="'+(H-8)+'" text-anchor="'+(t.anchor||'middle')+'">'+esc(t.label)+'</text>'});
+  var ends=[];
+  o.series.forEach(function(se){
+    var col='var('+se.color+')',pts=se.pts.filter(function(p){return isNum(p.y)});
+    if(pts.length>1){
+      s+='<polyline fill="none" stroke="'+col+'" stroke-width="2" stroke-linejoin="round"'+(se.dash?' stroke-dasharray="'+se.dash+'"':'')+' points="'+pts.map(function(p){return X(p.f).toFixed(1)+','+Y(p.y).toFixed(1)}).join(' ')+'"/>';
+    }
+    if(o.markers!==false)pts.forEach(function(p){
+      var x=X(p.f),y=Y(p.y),r=pts.length>1?4:6;
+      if(se.shape==='sq')s+='<rect x="'+(x-r)+'" y="'+(y-r)+'" width="'+2*r+'" height="'+2*r+'" fill="'+col+'" stroke="var(--surface)" stroke-width="1.5"/>';
+      else s+='<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+col+'" stroke="var(--surface)" stroke-width="1.5"/>';
+    });
+    if(pts.length&&o.endLabels!==false){var l=pts[pts.length-1];ends.push({y:Y(l.y),text:o.fmt(l.y,1),x:X(l.f)})}
+  });
+  // end labels with simple collision avoidance
+  ends.sort(function(a,b){return a.y-b.y});
+  for(var i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<16)ends[i].y=ends[i-1].y+16;
+  for(var i2=ends.length-1;i2>=0;i2--){var lim=pt+ph-4-(ends.length-1-i2)*16;if(ends[i2].y>lim)ends[i2].y=lim}
+  ends.forEach(function(e){s+='<text class="halo" x="'+(e.x+11)+'" y="'+(e.y+5)+'">'+e.text+'</text>'});
+  // hit targets
+  if(o.hits)o.hits.forEach(function(h){
+    s+='<rect x="'+(X(h.f)-h.w/2)+'" y="'+pt+'" width="'+h.w+'" height="'+ph+'" fill="transparent"'+tipAttr(h.tip)+'/>';
+  });
+  else o.series.forEach(function(se){se.pts.forEach(function(p){
+    if(isNum(p.y))s+='<circle cx="'+X(p.f)+'" cy="'+Y(p.y)+'" r="20" fill="transparent"'+tipAttr(p.tip)+'/>';
+  })});
+  return s+'</svg>';
+}
+function spTicksF(lo){var o=[];for(var v=lo;v<=1.0001;v+=0.2)o.push(+v.toFixed(2));return o}
+function legendLines(list){
+  return '<div class="legend">'+list.map(function(x){
+    var g='<svg class="gl" width="30" height="14" viewBox="0 0 30 14"><line x1="0" x2="30" y1="7" y2="7" stroke="var('+x.color+')" stroke-width="2"'+(x.dash?' stroke-dasharray="'+x.dash+'"':'')+'/>'+
+      (x.shape==='sq'?'<rect x="10" y="2" width="10" height="10" fill="var('+x.color+')"/>':'<circle cx="15" cy="7" r="5" fill="var('+x.color+')"/>')+'</svg>';
+    return '<span>'+g+esc(x.name)+'</span>';
+  }).join('')+'</div>';
+}
+
+/* ---------- sections ---------- */
+function secStatus(){
+  var st=S.status,h='<h1>Four-wrestler speed patch</h1><p class="sub">Goal: four wrestlers at full speed with Shadows on, using only the console\'s own CPU.</p>';
+  h+='<div class="card" style="margin-top:10px"><div id="stamp" class="stamp"></div>';
+  if(!st||!(st.phase||st.doing)){h+='<p class="empty">No status written yet.</p>'}
+  else{
+    if(st.phase)h+='<h3 style="margin-top:10px">Phase</h3><p>'+esc(st.phase)+'</p>';
+    if(st.doing)h+='<h3>Doing now</h3><p class="doing">'+esc(st.doing)+'</p>';
+    if(st.next&&st.next.length)h+='<h3>Next</h3><ul class="plain">'+st.next.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul>';
+    if(st.done&&st.done.length){
+      var d=st.done.slice(-5).reverse();
+      h+='<h3 style="margin-top:10px">Done</h3><ul class="plain">'+d.map(function(n){return '<li>'+esc(n.text)+' <span class="note">('+when(n.ts)+')</span></li>'}).join('')+'</ul>';
+    }
+  }
+  h+='</div>';
+  h+='<div class="card" style="margin-top:10px"><h3>Terms</h3><dl class="terms" style="margin:0">'+
+   '<dt>Pass</dt><dd>One trip round the game\'s main loop, which is one game frame. If a pass needs more than one video frame of time, it takes two, and the game runs in slow motion.</dd>'+
+   '<dt>Load</dt><dd>How much of one video frame\'s time a pass needs. 1.0 is all of it. Over 1.0 means that pass took two video frames.</dd>'+
+   '<dt>Speed</dt><dd>Game frames per video frame. 100% is full speed. 50% is half speed.</dd></dl></div>';
+  return h;
+}
+function tile(sc,small){
+  var p=pair(sc),cur=p.late||p.orig;
+  var h='<div class="card tile'+(small?' small':'')+'"><div class="name">'+esc(scnName(sc))+'</div>';
+  if(!cur)return h+'<div class="big">n/a</div><div class="row">No runs yet.</div></div>';
+  var sp=cur.speed,gap=1-sp;
+  h+='<div class="big">'+pct(sp,0)+'</div>';
+  h+='<div class="meter" aria-hidden="true"><i style="width:'+Math.max(0,Math.min(1,sp))*100+'%"></i>'+(p.orig&&p.late?'<u style="left:calc('+Math.min(1,p.orig.speed)*100+'% - 1px)"></u>':'')+'<s></s></div>';
+  h+='<div class="row">'+(p.late?'Build <b>'+esc(p.lateBuild)+'</b>':'Original game, no patched build yet')+'</div>';
+  if(p.late&&p.orig)h+='<div class="row">Original: <b>'+pct(p.orig.speed,0)+'</b>, change <b>'+(sp>=p.orig.speed?'+':'')+((sp-p.orig.speed)*100).toFixed(1)+' points</b></div>';
+  h+='<div class="row">'+(gap<=0.005?'<b>At full speed</b>':'Gap to 100%: <b>'+(gap*100).toFixed(1)+' points</b>')+'</div></div>';
+  return h;
+}
+function secHeadline(){
+  var h='<h2>Where it stands against 100%</h2><div class="tiles">'+tile('br_on')+tile('tag_on')+'</div>';
+  h+='<div class="tiles" style="margin-top:10px">'+tile('br_auto',1)+tile('tag_auto',1)+'</div>';
+  h+='<p class="note">Speed is the average over a whole match. The black tick at the end of each bar is 100%. The gray tick is the original game.</p>';
+  var warn=[],sing=[];
+  ['1v1_on','1v1_auto','1v1_off'].forEach(function(k){
+    var p=pair(k),cur=p.late||p.orig;if(!cur)return;
+    sing.push(SET[k.split('_')[1]].replace('Shadows ','')+' '+pct(cur.speed,0));
+    if(cur.speed<0.985)warn.push(scnName(k)+' is at '+pct(cur.speed,1)+(p.lateBuild?' in build '+p.lateBuild:''));
+  });
+  if(sing.length)h+='<p class="note">Singles (one against one): '+esc(sing.join(', '))+'. Singles ran at full speed in the original and only need watching so a build does not break them.</p>';
+  if(warn.length)h+='<div class="warn"><b>Singles slowed down:</b> '+esc(warn.join('; '))+'.</div>';
+  return h;
+}
+function secSeries(){
+  var bl=builds(),h='<h2>By build</h2>';
+  if(!bl.length)return h+'<p class="empty">No runs yet.</p>';
+  var sers=FOUR.map(function(sc){return {sc:sc,name:SHORT[sc],color:SCOLOR[sc],dash:/auto/.test(sc)?'6 4':null,shape:/^tag/.test(sc)?'sq':'c'}});
+  var W=chartW(2);
+  var leg=legendLines(sers);
+  var xt=bl.map(function(b,i){return {f:bl.length===1?0.5:i/(bl.length-1),label:b}});
+  // thin out crowded labels
+  var maxLab=Math.max(1,Math.floor((W-92)/80));
+  if(bl.length>maxLab){var step=Math.ceil(bl.length/maxLab);xt=xt.filter(function(t,i){return i%step===0||i===bl.length-1})}
+  xt=xt.map(function(t){if(t.label.length>12)t.label=t.label.slice(0,11)+'…';return t});
+  function mk(key,title,desc,fmt,ymin,ymax,yt,target,tl){
+    var series=sers.map(function(se){
+      return {name:se.name,color:se.color,dash:se.dash,shape:se.shape,pts:bl.map(function(b,i){
+        var r=latestRun(b,se.sc);return {f:bl.length===1?0.5:i/(bl.length-1),y:r?(key==='late'?r.late:r[key]):null,
+          tip:se.name+' ('+scnName(se.sc)+'), build '+b+': '+(r?fmt(key==='late'?r.late:r[key],1):'n/a')};
+      })};
+    });
+    var vals=[];series.forEach(function(s){s.pts.forEach(function(p){if(isNum(p.y))vals.push(p.y)})});
+    if(!vals.length)return '<div class="card"><h3>'+title+'</h3><p class="empty">No data yet.</p></div>';
+    var lo=ymin(vals),hi=ymax(vals);
+    return '<div class="card"><h3>'+title+'</h3><p class="note" style="margin-top:0">'+desc+'</p>'+
+      lineChart({W:W,H:200,series:series,xt:xt,ymin:lo,ymax:hi,yt:yt(lo,hi),fmt:fmt,target:target,targetLabel:tl,label:title,pr:50})+'</div>';
+  }
+  var fp=function(v,d){return pct(v,d?1:0)};
+  var spLo=function(v){return Math.max(0,Math.min(0.6,Math.round(Math.floor((Math.min.apply(null,v)-0.05)/0.2)*0.2*10)/10))};
+  var spTicks=spTicksF;
+  h+=leg;
+  h+='<div class="grid grid2">'+
+    mk('speed','Average speed','Higher is better. Dotted line is the 100% target.',fp,spLo,function(){return 1.04},spTicks,1,'target')+
+    mk('late','Passes that ran long','Share of passes that took two frames. Lower is better; the goal is 0%.',fp,function(){return 0},function(v){return Math.max(0.1,Math.ceil(Math.max.apply(null,v)*11)/10)},function(lo,hi){return niceTicks(lo,hi,4)},0,'')+
+    mk('worst60','Slowest minute','Speed in the worst 60 seconds of the match. Higher is better.',fp,spLo,function(){return 1.04},spTicks,1,'target')+
+    '</div>';
+  if(bl.length===1)h+='<p class="note">Only one build has been measured so far, so each scenario shows as a single point. Lines will join the points as builds are added.</p>';
+  else h+='<p class="note">When a build was measured more than once in a scenario, the newest run is shown.</p>';
+  return h;
+}
+function secBreakdown(){
+  var h='<h2>Where a frame\'s time goes</h2><p class="note">Each bar is the average pass, as a share of one video frame. Everything to the right of the dotted line at 1.0 means the pass took two frames. The work is about shrinking the orange and aqua parts. Tap a bar for exact numbers.</p>';
+  h+='<div class="legend">'+COMP.map(function(c){return '<span><i class="sw" style="background:var('+c[2]+')"></i>'+c[1]+'</span>'}).join('')+'</div>';
+  var scs=scenariosWithData();
+  if(!scs.length)return h+'<p class="empty">No runs yet.</p>';
+  var cardOf=function(sc){
+    var p=pair(sc),rows=[];
+    if(p.late){rows.push({lab:'Original',r:p.orig,o:1});rows.push({lab:'Build '+p.lateBuild,r:p.late})}
+    else rows.push({lab:'Original (latest build)',r:p.orig});
+    rows=rows.filter(function(x){return x.r&&x.r.comp});
+    if(!rows.length)return '';
+    var W=chartW(2),pl=6,pr=46,pw=W-pl-pr,rowH=50,H=rows.length*rowH+34;
+    var mx=1.15;rows.forEach(function(x){var t=0;COMP.forEach(function(c){t+=x.r.comp[c[0]]||0});x.t=t;mx=Math.max(mx,t*1.03)});
+    function X(v){return pl+pw*v/mx}
+    var s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Frame time breakdown, '+esc(scnName(sc))+'">';
+    var tk=[0,0.25,0.5,0.75,1.0];if(mx>1.25)tk.push(1.25);
+    tk.forEach(function(v){
+      s+='<line class="g" x1="'+X(v)+'" x2="'+X(v)+'" y1="4" y2="'+(H-26)+'"/>';
+      s+='<text class="dim" x="'+X(v)+'" y="'+(H-6)+'" text-anchor="'+(v===0?'start':'middle')+'">'+(v===0?'0':v===1?'1.0':v)+'</text>';
+    });
+    rows.forEach(function(x,i){
+      var y=4+i*rowH+20,x0=X(0),tp=[];
+      s+='<text x="'+pl+'" y="'+(y-6)+'">'+(x.o?'<tspan class="dim">':'<tspan>')+esc(x.lab)+'</tspan><tspan class="dim"> · '+(x.r.comp.sprites!=null?Math.round(x.r.comp.sprites)+' sprites':'')+'</tspan></text>';
+      COMP.forEach(function(c){
+        var v=x.r.comp[c[0]]||0,w=pw*v/mx;
+        tp.push(c[1]+': '+pct(v,1));
+        if(w<=0)return;
+        var gw=Math.max(0,w-1.5);
+        s+='<rect x="'+x0+'" y="'+y+'" width="'+gw+'" height="24" rx="2" style="fill:var('+c[2]+')"/>';
+        if(w>=28)s+='<text x="'+(x0+gw/2)+'" y="'+(y+17)+'" text-anchor="middle" style="fill:var(--onseg)">'+Math.round(v*100)+'</text>';
+        x0+=w;
+      });
+      s+='<text class="halo" x="'+(x0+5)+'" y="'+(y+17)+'">'+num(x.t,2)+'</text>';
+      var tt=x.lab+' ('+scnName(sc)+')\n'+tp.join('\n')+'\nTotal: '+num(x.t,2)+' of a frame';
+      s+='<rect x="0" y="'+(y-2)+'" width="'+W+'" height="28" fill="transparent"'+tipAttr(tt)+'/>';
+    });
+    s+='<line class="tgt" x1="'+X(1)+'" x2="'+X(1)+'" y1="0" y2="'+(H-26)+'"/>';
+    s+='</svg>';
+    return '<div class="card"><h3>'+esc(scnName(sc))+'</h3>'+s+'</div>';
+  };
+  var four=scs.filter(function(k){return FOUR.indexOf(k)>=0}),rest=scs.filter(function(k){return FOUR.indexOf(k)<0});
+  var cards=four.map(cardOf).join('');
+  if(rest.length)cards+='</div><details style="margin-top:10px"><summary style="min-height:44px;line-height:44px;cursor:pointer">Other scenarios ('+rest.length+')</summary><div class="grid grid2">'+rest.map(cardOf).join('')+'</div></details><div>';
+  return h+'<div class="grid grid2">'+cards+'</div><p class="note">Segment numbers are percent of one frame. The number after each bar is the total as a fraction of a frame.</p>';
+}
+function picker(){
+  var scs=scenariosWithData();
+  if(scs.indexOf(S.sel)<0&&scs.length)S.sel=scs[0];
+  return '<div class="picker" role="group" aria-label="Scenario">'+scs.map(function(k){
+    return '<button data-scn="'+k+'" aria-pressed="'+(k===S.sel)+'">'+esc(scnName(k))+'</button>';
+  }).join('')+'</div>';
+}
+function cmpLegend(p){
+  var a=[{name:'Original',color:'--orig'}];
+  if(p.late)a.push({name:'Build '+p.lateBuild,color:'--latest'});
+  else a=[{name:'Original (latest build)',color:'--latest'}];
+  return '<div class="legend">'+a.map(function(x){return '<span><i class="sw" style="background:var('+x.color+')"></i>'+esc(x.name)+'</span>'}).join('')+'</div>';
+}
+function secHist(){
+  var h='<h2>How long passes take</h2>'+picker();
+  var p=pair(S.sel),runs=[];
+  if(p.late){runs=[{n:'Original',r:p.orig,c:'--orig'},{n:'Build '+p.lateBuild,r:p.late,c:'--latest'}]}
+  else if(p.orig)runs=[{n:'Original',r:p.orig,c:'--latest'}];
+  runs=runs.filter(function(x){return x.r&&x.r.bins&&x.r.bins.length});
+  if(!runs.length)return h+'<p class="empty">No data for this scenario yet.</p>';
+  var W=chartW(1),pl=44,pr=8,pt=10,pb=46,H=220,pw=W-pl-pr,ph=H-pt-pb,N=20,bw=pw/N;
+  var sh=runs.map(function(x){var t=0;x.r.bins.forEach(function(v){t+=v});return x.r.bins.map(function(v){return t?v/t:0})});
+  var mx=0;sh.forEach(function(a){a.forEach(function(v){mx=Math.max(mx,v)})});
+  var yt=niceTicks(0,mx*1.08,4),ymax=yt[yt.length-1];if(ymax<mx*1.02){ymax=mx*1.08}
+  function Y(v){return pt+ph*(1-v/ymax)}
+  var s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Load histogram">';
+  yt.forEach(function(v){s+='<line class="g" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text class="dim" x="'+(pl-6)+'" y="'+(Y(v)+5)+'" text-anchor="end">'+Math.round(v*100)+'%</text>'});
+  s+='<line class="ax" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+(pt+ph)+'" y2="'+(pt+ph)+'"/>';
+  var k=runs.length,gap=1,w=Math.max(2,(bw-2)/k-gap);
+  for(var i=0;i<N;i++){
+    var lo=0.4+i*0.05,tt='Load '+lo.toFixed(2)+' to '+(lo+0.05).toFixed(2)+(lo>=0.9999?' (two frames)':'');
+    runs.forEach(function(x,j){
+      var v=sh[j][i],x0=pl+i*bw+1+j*(w+gap);
+      if(v>0)s+='<rect x="'+x0+'" y="'+Y(v)+'" width="'+w+'" height="'+(pt+ph-Y(v))+'" rx="1" style="fill:var('+x.c+')"/>';
+      tt+='\n'+x.n+': '+pct(v,1)+' ('+x.r.bins[i]+' passes)';
+    });
+    s+='<rect x="'+(pl+i*bw)+'" y="'+pt+'" width="'+bw+'" height="'+ph+'" fill="transparent"'+tipAttr(tt)+'/>';
+  }
+  [0.4,0.6,0.8,1.0,1.2,1.4].forEach(function(v){var x=pl+(v-0.4)/0.05*bw;s+='<text class="dim" x="'+Math.min(W-12,Math.max(pl,x))+'" y="'+(H-24)+'" text-anchor="middle">'+v.toFixed(1)+'</text>'});
+  s+='<text class="dim" x="'+(pl+pw/2)+'" y="'+(H-4)+'" text-anchor="middle">load (1.0 = one full frame)</text>';
+  var x1=pl+12*bw;
+  s+='<line class="tgt" x1="'+x1+'" x2="'+x1+'" y1="'+pt+'" y2="'+(pt+ph)+'"/>';
+  s+='<text class="dim" x="'+(x1+6)+'" y="'+(pt+14)+'">two frames</text>';
+  s+='</svg>';
+  var over=runs.map(function(x,j){var t=0;for(var i=12;i<N;i++)t+=sh[j][i];return x.n+': '+pct(t,1)});
+  return h+'<div class="card"><h3>'+esc(scnName(S.sel))+'</h3>'+cmpLegend(p)+s+
+    '<p class="note">Share of passes at each load. A pass right of the dotted line took two video frames. Passes at load 1.0 or more: '+esc(over.join('; '))+'. Tap a column for exact values.</p></div>';
+}
+function secTimeline(){
+  var h='<h2>Speed through the match</h2>'+picker();
+  var p=pair(S.sel),runs=[];
+  if(p.late)runs=[{n:'Original',r:p.orig,c:'--orig'},{n:'Build '+p.lateBuild,r:p.late,c:'--latest'}];
+  else if(p.orig)runs=[{n:'Original (latest build)',r:p.orig,c:'--latest'}];
+  runs=runs.filter(function(x){return x.r&&x.r.timeline&&x.r.timeline.length});
+  if(!runs.length)return h+'<p class="empty">No data for this scenario yet.</p>';
+  var n=0,lo=1;runs.forEach(function(x){n=Math.max(n,x.r.timeline.length);x.r.timeline.forEach(function(v){if(isNum(v))lo=Math.min(lo,v)})});
+  var ymin=Math.max(0,Math.min(0.6,Math.round(Math.floor((lo-0.05)/0.2)*0.2*10)/10)),W=chartW(1);
+  var series=runs.map(function(x){return {name:x.n,color:x.c,pts:x.r.timeline.map(function(v,i){return {f:n>1?i/(n-1):0.5,y:v}})}});
+  var hits=[];
+  for(var i=0;i<n;i++){
+    var t=(i*10)+'-'+(i*10+10)+' s';
+    runs.forEach(function(x){var v=x.r.timeline[i];t+='\n'+x.n+': '+(isNum(v)?pct(v,0):'n/a')});
+    hits.push({f:n>1?i/(n-1):0.5,w:Math.max(8,(W-92)/n),tip:t});
+  }
+  var totalMin=n*10/60,xt=[],stepMin=totalMin>12?2:1;
+  for(var m=0;m<=totalMin+1e-6;m+=stepMin)xt.push({f:n>1?Math.min(1,m*60/10/(n-1)):0.5,label:m+' min'});
+  if(xt.length>7){var ks=Math.ceil(xt.length/6);xt=xt.filter(function(t,i){return i%ks===0})}
+  var svg=lineChart({W:W,H:220,series:series,xt:xt,ymin:ymin,ymax:1.04,yt:spTicksF(ymin),fmt:function(v){return pct(v,0)},target:1,targetLabel:'target',hits:hits,markers:false,endLabels:false,xpad:0,pr:10,label:'Speed through the match'});
+  return h+'<div class="card"><h3>'+esc(scnName(S.sel))+'</h3>'+cmpLegend(p)+svg+
+    '<p class="note">Each point is the average speed over 10 seconds of the match. Tap the chart to read a value.</p></div>';
+}
+function secJournal(){
+  var h='<h2>Journal</h2>';
+  if(!S.journal.length)return h+'<p class="empty">No notes yet.</p>';
+  var list=S.showAll?S.journal:S.journal.slice(0,12);
+  h+='<div class="card" style="padding-top:2px;padding-bottom:2px">'+list.map(function(j){
+    var k=/^(step|finding|problem|decision|milestone)$/.test(j.kind)?j.kind:'step';
+    return '<div class="j"><span class="kind k-'+k+'">'+esc(j.kind||'note')+'</span><time>'+when(j.ts)+(j.commit?' · '+esc(j.commit):'')+'</time><p>'+esc(j.text)+'</p></div>';
+  }).join('')+'</div>';
+  if(S.journal.length>12)h+='<div class="picker"><button id="more">'+(S.showAll?'Show fewer':'Show all '+S.journal.length+' notes')+'</button></div>';
+  return h;
+}
+function secTable(){
+  var h='<h2>All runs</h2>';
+  if(!S.runs.length)return h+'<p class="empty">No runs yet.</p>';
+  var rows=S.runs.slice().reverse();
+  h+='<div class="tw"><table><thead><tr><th>Build</th><th>Scenario</th><th>Speed</th><th>Long passes</th><th>Slowest min</th><th>Load mean</th><th>Load p99</th><th>Commit</th><th>When</th></tr></thead><tbody>'+
+    rows.map(function(r){return '<tr><td>'+esc(r.build)+'</td><td>'+esc(r.scenario)+'</td><td>'+pct(r.speed,1)+'</td><td>'+pct(r.late,1)+'</td><td>'+pct(r.worst60,0)+'</td><td>'+num(r.load&&r.load.mean)+'</td><td>'+num(r.load&&r.load.p99)+'</td><td>'+esc(r.commit||'')+'</td><td>'+when(r.ts)+'</td></tr>'}).join('')+'</tbody></table></div>';
+  h+='<p class="note">Long passes: share of passes that took two frames. Slowest min: speed in the worst minute. p99: load that 99 of every 100 passes stayed under. Scroll the table sideways for all columns.</p>';
+  return h;
+}
+
+/* ---------- render ---------- */
+function stampOnly(){
+  var e=document.getElementById('stamp');if(!e)return;
+  var st=S.status&&S.status.updated,nd=newestData();
+  e.innerHTML='Status updated: <b>'+(st?when(st):'unknown')+'</b>'+(st&&!isNaN(ts(st))?' ('+ago(Date.now()-ts(st))+')':'')+
+    '<br>Newest data: <b>'+(nd?ago(Date.now()-nd):'none yet')+'</b>'+
+    '<br>Page checked: '+(S.fetched?new Date(S.fetched).toLocaleTimeString():'never')+(S.ok?'':' <b style="color:var(--c2)">(could not reach the data; showing the last copy)</b>');
+}
+function render(){
+  var y=window.scrollY;
+  S.widthKey=app.clientWidth+'';
+  app.innerHTML=secStatus()+secHeadline()+secSeries()+secBreakdown()+secHist()+secTimeline()+secJournal()+secTable();
+  stampOnly();
+  window.scrollTo(0,y);
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('button[data-scn]');
+  if(b){S.sel=b.getAttribute('data-scn');hideTip();render();return}
+  if(e.target.id==='more'){S.showAll=!S.showAll;render();return}
+  var t=e.target.closest&&e.target.closest('[data-tip]');
+  if(!t){hideTip();return}
+  tip.innerHTML=esc(t.getAttribute('data-tip')).replace(/\n/g,'<br>');
+  tip.style.display='block';
+  var r=t.getBoundingClientRect(),cx=(e.clientX||r.left+r.width/2),w=tip.offsetWidth,h=tip.offsetHeight;
+  var ty=(t.tagName==='rect'&&r.height>60)?e.clientY-h-14:r.top-h-8;
+  if(ty<4)ty=Math.min(window.innerHeight-h-4,(t.tagName==='rect'&&r.height>60?e.clientY+14:r.bottom+8));
+  var tx=Math.max(4,Math.min(window.innerWidth-w-4,cx-w/2));
+  tip.style.left=tx+'px';tip.style.top=ty+'px';
+});
+function hideTip(){tip.style.display='none'}
+window.addEventListener('scroll',hideTip,{passive:true});
+var rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){if(app.clientWidth+''!==S.widthKey){hideTip();render()}},200)});
+
+load();
+setInterval(load,30000);
+setInterval(stampOnly,15000);
+})();
+</script>
+</body>
+</html>
