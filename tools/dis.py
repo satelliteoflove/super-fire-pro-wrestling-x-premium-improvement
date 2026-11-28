@@ -86,6 +86,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('rom'); ap.add_argument('cov')
     ap.add_argument('--top', type=int, default=0, help='list the hottest routines instead')
     ap.add_argument('--range', help='only addresses A-B (hex, e.g. 808000-8090FF)')
+    ap.add_argument('--fill', action='store_true', help="decode the gaps too (count shown as '-'), carrying M/X on from the last executed instruction; data in a gap comes out as nonsense")
     a = ap.parse_args()
     rom = open(a.rom, 'rb').read(); cov = load_cov(a.cov)
     # subroutine entry points seen in the executed code
@@ -108,12 +109,26 @@ def main():
         return
     lo, hi = 0, 0xFFFFFF
     if a.range: lo, hi = (int(x, 16) for x in a.range.split('-'))
-    prev_end = None
+    prev_end = None; prev_p = 0
     for ad in addrs:
         if not lo <= ad <= hi: continue
         c, p = cov[ad][:2]
         ln, txt, tgt, raw = decode(rom, ad, p)
-        if prev_end is not None and ad != prev_end: print('        ...')
+        if prev_end is not None and ad != prev_end:
+            if a.fill and prev_end < ad and ad - prev_end < 0x400:
+                g = prev_end; gp = prev_p
+                while g < ad:
+                    try: gl, gt, _t, gr = decode(rom, g, gp)
+                    except Exception: break
+                    if g + gl > ad: print('%06X        -  %-12s (data?)' % (g, rom[rom_off(g):rom_off(ad)].hex().upper())); break
+                    print('%06X        -  %-12s %s' % (g, gr.hex().upper(), gt))
+                    if gt.startswith('REP'): gp &= ~gr[1]
+                    if gt.startswith('SEP'): gp |= gr[1]
+                    g += gl
+            else: print('        ...')
+        prev_p = p
+        if txt.startswith('REP'): prev_p = p & ~raw[1]
+        if txt.startswith('SEP'): prev_p = p | raw[1]
         if ad in entries: print('\nsub_%06X:' % ad)
         print('%06X %8d  %-12s %s' % (ad, c, raw.hex().upper(), txt))
         prev_end = ad + ln

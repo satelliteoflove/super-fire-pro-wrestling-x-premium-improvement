@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Build the speed patch (src/speed.asm, asar) over a ROM.
+
+  tools/build.py                    # build/sfpwxp-fast-en.sfc from the translated ROM
+  tools/build.py --test             # build/sfpwxp-test-en.sfc, the checking ROM (see tools/equiv.lua)
+  tools/build.py --rom "Super Fire Pro Wrestling X Premium (Japan).sfc" --out build/sfpwxp-fast-jp.sfc
+
+Writes the labels beside the ROM as .sym (name address).  Before assembling it checks that
+the ROM still holds the tables and code the patch was written against.
+"""
+import argparse, os, shutil, subprocess, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# (address, bytes as hex): things the fast routines hard-code or jump into
+EXPECT = [
+    (0xC1A95E, '000000000000000000000002000200000000'),      # attribute bits by sprite kind: only kinds 5 and 6 have one ($0200)
+    (0xC1A970, '020002000200020002000200020002000000'),      # size by kind: 16x16 except kind 8
+    (0xC1A982, '000000000000000000000000000000000400'),      # position adjustment by kind: 4 for kind 8
+    (0xC11894, '20e718'),                                    # JSR $18E7 in the object loop
+    (0xC118E7, '64813b852c8a1869c600'),                      # start of the single-figure routine
+    (0xC11943, 'b79d1bb79a85b6'),                            # its sprite loop
+]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--rom', default=os.path.join(ROOT, 'build', 'sfpwxp-en.sfc')); ap.add_argument('--out')
+    ap.add_argument('--test', action='store_true')
+    a = ap.parse_args()
+    out = a.out or os.path.join(ROOT, 'build', 'sfpwxp-%s-en.sfc' % ('test' if a.test else 'fast'))
+    rom = open(a.rom, 'rb').read()
+    for ad, hx in EXPECT:
+        b = bytes.fromhex(hx)
+        if rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + len(b)] != b: sys.exit('ROM differs from what the patch expects at $%06X' % ad)
+    shutil.copyfile(a.rom, out)
+    sym = os.path.splitext(out)[0] + '.sym'
+    r = subprocess.run(['asar', '-DTEST=%d' % (1 if a.test else 0), '--symbols=wla', '--symbols-path=' + sym + '.wla',
+                        os.path.join(ROOT, 'src', 'speed.asm'), out], capture_output=True, text=True)
+    sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
+    if r.returncode: os.remove(out); sys.exit(r.returncode)
+    # wla symbols -> "name address"
+    labels = {}; sect = None
+    for line in open(sym + '.wla'):
+        line = line.strip()
+        if line.startswith('['): sect = line; continue
+        if sect == '[labels]' and line and not line.startswith(';'):
+            ad, name = line.split(None, 1); bank, off = ad.split(':'); labels[name] = (int(bank, 16) << 16) | int(off, 16)
+    with open(sym, 'w') as f:
+        for n, ad in sorted(labels.items(), key=lambda kv: kv[1]): f.write('%s %06X\n' % (n, ad))
+    os.remove(sym + '.wla')
+    new = open(out, 'rb').read()
+    changed = sum(1 for x, y in zip(rom, new) if x != y)
+    print('%s: %d bytes changed, code ends at $%06X' % (os.path.relpath(out, ROOT), changed, labels.get('SpeedEnd', 0)))
+
+
+if __name__ == '__main__':
+    main()
