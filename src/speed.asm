@@ -73,6 +73,11 @@ endif
 !C_pend   = !Cache+72         ; the table pointer it started at, while it is being drawn
 !EdgeRet  = $82               ; where the off-screen sprite code goes back to (scratch, free once the upload list is done)
 !C_first  = !Cache+92         ; 3 words: the figure's first table entry and its staged size
+; a hold being drawn (words past what the first wrestler's block uses)
+!SortA    = !Cache+104        ; not 0: the figure's sprite list is in layer order (LayerOrder, below)
+!SortB    = !Cache+108
+!IdxA     = !Cache+112        ; how far into its list each figure has got
+!IdxB     = !Cache+116
 !C_sgen   = !Cache+76         ; shadows: the pass the wrestler's shadow table was last filled on,
 !C_sshape = !Cache+80         ; and from what: the shape, the flip, the place on screen
 !C_sflip  = !Cache+84
@@ -249,8 +254,9 @@ endmacro
 
 ; The loop over a figure's sprites.  Ends at <done> with X = table pointer.
 ; d: 0 or !B (which figure's variables), count: its count variable, layered: 1 = only the
-; sprites of layer !Layer (a pair), 0 = all of them.
-macro SpriteLoop(flip, done, bail, d, count, layered)
+; sprites of layer !Layer (a pair), 0 = all of them.  sort: for a pair, the word that says
+; the list is in layer order.  In: Y = where in the list to begin.
+macro SpriteLoop(flip, done, bail, d, count, layered, sort)
 ?next:
       LDA [!Tiles+<d>],Y
       TCS
@@ -258,10 +264,13 @@ macro SpriteLoop(flip, done, bail, d, count, layered)
       AND #$3000
       CMP !Layer
       BEQ ?hit
-      INY                     ; not this layer's: on to the next
+      LDA.w <sort>            ; not this layer's.  A list in layer order has no more of this
+      BNE ?stop               ; layer; the next layer takes up from here
+      INY
       INY
       CPY <count>
       BNE ?next
+?stop:
       JMP <done>
 ?hit: TSC
     endif
@@ -548,6 +557,21 @@ macro CacheHit()
       STA !LastY
 endmacro
 
+; A = pose number in, A = not 0 out if the pose's sprite list is in layer order.  Clobbers X, Y.
+macro LayerOrder()
+      TAY
+      LSR A
+      LSR A
+      LSR A
+      TAX
+      TYA
+      AND #$0007
+      ASL A
+      TAY
+      LDA.l LayerOrderBits,X
+      AND.w BitWords,Y
+endmacro
+
 ; -----------------------------------------------------------------------------------------
 ; A figure on its own.  In: X = figure record.  Replaces $C1:18E7.
 FastSingle:
@@ -581,9 +605,9 @@ FastSingle:
       BIT !Flip
       BVC +
       JMP .mirrored
-+     %SpriteLoop(0, .done, .bail, 0, !Count2, 0)
++     %SpriteLoop(0, .done, .bail, 0, !Count2, 0, 0)
 .mirrored:
-      %SpriteLoop(1, .done, .bail, 0, !Count2, 0)
+      %SpriteLoop(1, .done, .bail, 0, !Count2, 0, 0)
 .done:
       STX !OamPtr
       %CacheDone()
@@ -653,35 +677,67 @@ FastPair:
       LDA.w !Gen
       STA.w !C_gen,Y
       %KeyPut(!B)
-.layer:
+      ; The tile upload lists, whole.  (The original adds to them sprite by sprite as it draws.)
       LDA !Upload
       BEQ +
-      %UploadList(0, !Count2, 1)
+      %UploadList(0, !Count2, 0)
++     LDA !Upload+!B
+      BEQ +
+      %UploadList(!B, !CountB2, 0)
++     ; Most poses have their sprites in layer order already.  Such a list is gone through
+      ; once, a layer's worth at a time; any other is searched from the top for each layer.
+      LDA !UpBase
+      SEC
+      SBC #$00C6
+      TAX
+      LDA $B0,X
+      %LayerOrder()
+      STA.w !SortA
+      LDX $B8
+      LDA $B0,X
+      %LayerOrder()
+      STA.w !SortB
+      STZ.w !IdxA
+      STZ.w !IdxB
+.layer:
+      LDY.w !IdxA
+      BEQ +
+      CPY !Count2
+      BNE +
+      JMP .figB               ; all of its sprites are drawn
 +     %FigConsts(0)
       LDX !OamPtr
-      LDY #$0000
       BIT !Flip
       BVC +
       JMP .mirA
-+     %SpriteLoop(0, .doneA, .bailA, 0, !Count2, 1)
++     %SpriteLoop(0, .doneA, .bailA, 0, !Count2, 1, !SortA)
 .mirA:
-      %SpriteLoop(1, .doneA, .bailA, 0, !Count2, 1)
+      %SpriteLoop(1, .doneA, .bailA, 0, !Count2, 1, !SortA)
 .doneA:
       STX !OamPtr
-      LDA !Upload+!B
+      LDA.w !SortA
+      BEQ .figB
+      STY.w !IdxA
+.figB:
+      LDY.w !IdxB
       BEQ +
-      %UploadList(!B, !CountB2, 1)
+      CPY !CountB2
+      BNE +
+      JMP .nextL
 +     %FigConsts(!B)
       LDX !OamPtr
-      LDY #$0000
       BIT !Flip+!B
       BVC +
       JMP .mirB
-+     %SpriteLoop(0, .doneB, .bailB, !B, !CountB2, 1)
++     %SpriteLoop(0, .doneB, .bailB, !B, !CountB2, 1, !SortB)
 .mirB:
-      %SpriteLoop(1, .doneB, .bailB, !B, !CountB2, 1)
+      %SpriteLoop(1, .doneB, .bailB, !B, !CountB2, 1, !SortB)
 .doneB:
       STX !OamPtr
+      LDA.w !SortB
+      BEQ .nextL
+      STY.w !IdxB
+.nextL:
       LDA !Layer
       CLC
       ADC #$1000
@@ -1280,6 +1336,8 @@ EdgeB0:
 EdgeB1:
       %EdgeSprite(!B, 1)
 
+BitWords:
+      dw $0001,$0002,$0004,$0008,$0010,$0020,$0040,$0080
 SpeedEnd2:
 assert SpeedEnd2 <= $C20000
 
@@ -1344,6 +1402,8 @@ T_pack_mid:
       JML !PackLoop
 endif
 
+LayerOrderBits:
+      incsrc "../build/layerorder.asm"
 SpeedEnd3:
 assert SpeedEnd3 <= $C544F4+5207
 

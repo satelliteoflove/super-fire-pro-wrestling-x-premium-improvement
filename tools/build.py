@@ -42,6 +42,24 @@ EXPECT = [
 FREE = [(0xC16F03, 0x8000 - 0x6F03), (0xC1E4D6, 0x10000 - 0xE4D6), (0xC544F4, 5207), (0xC533DB, 3745)]
 
 
+def layer_order(rom):
+    """A bit per pose (table at $DB:8002: list pointer and sprite count): set when the pose's
+    sprite list is already in layer order (layers 0-2, never going down), so the routine for a
+    hold can go through it once.  Bit n of byte p is pose 8p + n."""
+    base = 0x1B8002; lo = 1 << 30; bits = []
+    while True:
+        off = base + 4 * len(bits)
+        ptr = int.from_bytes(rom[off:off + 3], 'little'); cnt = rom[off + 3]
+        if (ptr >> 16) < 0xC0 or off >= lo: break
+        fo = ptr & 0x3FFFFF; lo = min(lo, fo)
+        ls = [(rom[fo + 2 * k + 1] >> 4) & 3 for k in range(cnt)]
+        bits.append(1 if cnt and max(ls) < 3 and all(x <= y for x, y in zip(ls, ls[1:])) else 0)
+    while len(bits) % 8: bits.append(0)
+    by = [sum(bits[i + n] << n for n in range(8)) for i in range(0, len(bits), 8)]
+    return '; made by tools/build.py from the ROM: %d poses\n' % len(bits) + ''.join(
+        'db ' + ','.join('$%02X' % b for b in by[i:i + 32]) + '\n' for i in range(0, len(by), 32))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--rom', default=os.path.join(ROOT, 'build', 'sfpwxp-en.sfc')); ap.add_argument('--out')
@@ -54,6 +72,7 @@ def main():
         if rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + len(b)] != b: sys.exit('ROM differs from what the patch expects at $%06X' % ad)
     for ad, n in FREE:
         if set(rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + n]) - {0x00, 0xFF}: sys.exit('ROM has something at $%06X where the patch puts its code' % ad)
+    open(os.path.join(ROOT, 'build', 'layerorder.asm'), 'w').write(layer_order(rom))
     shutil.copyfile(a.rom, out)
     sym = os.path.splitext(out)[0] + '.sym'
     r = subprocess.run(['asar', '-DTEST=%d' % (1 if a.test else 0), '--symbols=wla', '--symbols-path=' + sym + '.wla',
