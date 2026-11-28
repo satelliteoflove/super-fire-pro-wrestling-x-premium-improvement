@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Summarize what tools/load.lua recorded.
 
-  tools/load.py build/load_br/load.csv [--window 600] [--csv]
+  tools/load.py build/load_br/load.csv [--window 600] [--hist]
+  tools/load.py build/load_br/load.csv --whatif draw=0.5,shadow=0.5,pack=0.5,logic=0.9
 
 Load = (work + NMI handler) / one vblank's master clocks: above 1.0 the pass cannot fit
 and a frame is dropped.  Prints totals, a histogram of load, and speed per window.
+
+--whatif scales parts of each pass's recorded work (draw = building the sprite table,
+shadow = the shadows' window tables, pack = packing the sprite table's size bits, a fixed
+PACK clocks; logic = the rest of the work) and counts the frames that would then be dropped.
+It is an estimate: a pass that fits in one vblank is assumed to play the same game.
 """
 import argparse, csv, statistics, sys
 
@@ -28,10 +34,34 @@ def summary(rows):
                 maxvb=max(r['vblanks'] for r in rows))
 
 
+PACK = 10000      # clocks: $80:DCFC and $80:DD39, the same every pass
+
+
+def whatif(rows, f):
+    """-> (passes, vblanks they would take, passes over one vblank)"""
+    vb = late = 0
+    for r in rows:
+        draw = r.get('draw', 0); sh = r.get('shadow', 0)
+        logic = r['work'] - draw - sh - PACK
+        ld = (r['nmi'] + logic * f.get('logic', 1) + draw * f.get('draw', 1) + sh * f.get('shadow', 1) + PACK * f.get('pack', 1)) / VB
+        k = max(1, -(-ld // 1)); vb += k; late += k > 1
+    return len(rows), int(vb), late
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('csv'); ap.add_argument('--window', type=int, default=600)
-    ap.add_argument('--hist', action='store_true'); a = ap.parse_args()
-    rows = load(a.csv); s = summary(rows)
+    ap.add_argument('--hist', action='store_true'); ap.add_argument('--whatif', action='append', default=[])
+    a = ap.parse_args()
+    rows = [r for r in load(a.csv) if r['vblanks'] <= 3]      # leave out loading between scenes
+    s = summary(rows)
+    if a.whatif:
+        n, vb, late = whatif(rows, {})
+        print('as recorded: speed %.3f; the model gives %.3f (%d late)' % (s['speed'], n / vb, late))
+        for w in a.whatif:
+            f = {k: float(v) for k, v in (x.split('=') for x in w.split(','))}
+            n, vb, late = whatif(rows, f)
+            print('  %-40s speed %.3f, %d late passes (%.2f%%)' % (w, n / vb, late, 100 * late / n))
+        return
     print('game frames %(frames)d in %(vblanks)d vblanks: speed %(speed).3f (%(fps).1f fps), %(late)d late passes, '
           '%(dropped)d vblanks dropped, longest pass %(maxvb)d vblanks' % s)
     print('load (share of a vblank): mean %(mean).3f  median %(p50).3f  90%% %(p90).3f  99%% %(p99).3f  max %(max).3f; '

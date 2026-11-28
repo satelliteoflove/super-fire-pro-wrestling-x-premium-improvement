@@ -1,14 +1,16 @@
 -- How much of a vblank's time each pass of the game's main loop ("game frame") needs.
 --
--- The game ends a pass by calling $80:D19E, which spins until the NMI handler ($80:D1FE)
--- has run (it sets $C1); the pass's work is everything from that routine's return to
--- the next call.  When a pass is still working at the next NMI the handler takes its short
+-- The game ends a pass by calling $80:D19E, which packs the sprite table's size bits, clears
+-- $C1 ($80:D1CF) and spins until the NMI handler ($80:D1FE) has run (it sets $C1); the
+-- pass's work is everything from the end of that wait ($80:D1D9) to the next clearing of $C1.  When a pass is still working at the next NMI the handler takes its short
 -- path and the picture stays as it was for another vblank: a dropped frame.
 --
 -- Writes OUT/load.csv (or LOAD_PATH), one line per game frame:
 --   vblank at which the pass began, vblanks it took (1 = on time), master clocks of work
 --   (short NMIs inside it left out), clocks of the full NMI handler before it, clocks of
---   short NMIs inside it
+--   short NMIs inside it, clocks spent building the sprite table ($C1:0BF5, part of the
+--   work), sprites in the table when it was done, clocks spent building the shadows'
+--   window tables ($C5:6A1D, part of the work; 0 when shadows are off)
 -- and prints a count.  LOAD_FROM / LOAD_TO limit the vblanks counted (default: from MATCH0,
 -- which tools/scenario.py sets, + 300: the versus screen has been left and the match loaded).
 local C, M = emu.cpuType.snes, emu.memType.snesMemory
@@ -31,16 +33,23 @@ end)
 on(0x80D1D9, function()                    -- the wait is over: a pass begins
   t_exit = clk(); in_work = true; short = 0; nmis = 0; vb0 = FRAME
 end)
-on(0x80D19E, function()                    -- the pass is done
+local t_draw, draw, sprites = nil, 0, 0
+on(0xC10BF5, function() t_draw = clk() end)
+on(0xC10C0E, function() if t_draw then draw = since(t_draw); t_draw = nil end end)
+local t_sh, shadow = nil, 0
+on(0xC56A1D, function() t_sh = clk() end)
+on(0xC56AAC, function() if t_sh then shadow = since(t_sh); t_sh = nil end end)
+on(0xC118CB, function() sprites = (emu.readWord(0xDA, M) - 0x17E) // 4 end)   -- the table is at $017E
+on(0x80D1CF, function()                    -- the pass is done
   if t_exit and FRAME >= (LOAD_FROM or (MATCH0 and MATCH0 + 300) or 0) and (not LOAD_TO or FRAME <= LOAD_TO) then
-    rows[#rows + 1] = string.format("%d,%d,%d,%d,%d", vb0, nmis + 1, since(t_exit) - short, nmi_full, short)
+    rows[#rows + 1] = string.format("%d,%d,%d,%d,%d,%d,%d,%d", vb0, nmis + 1, since(t_exit) - short, nmi_full, short, draw, sprites, shadow)
   end
-  in_work = false
+  in_work = false; draw = 0; sprites = 0; shadow = 0
 end)
 local prev = on_end
 function on_end()
   if prev then prev() end
   local f = assert(io.open(LOAD_PATH or (OUT .. "/load.csv"), "w"))
-  f:write("vblank,vblanks,work,nmi,short\n", table.concat(rows, "\n"), "\n"); f:close()
+  f:write("vblank,vblanks,work,nmi,short,draw,sprites,shadow\n", table.concat(rows, "\n"), "\n"); f:close()
   print(string.format("game frames: %d", #rows))
 end
