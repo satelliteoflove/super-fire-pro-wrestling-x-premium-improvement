@@ -1,13 +1,11 @@
 {
  "phase": "2. Rewriting the hot routines",
- "doing": "Profiling the build with the three fast routines to see where the remaining time goes",
+ "doing": "Benchmarking the faster hold routine and checking it against the original over eight kinds of match",
  "next": [
-  "Tighten the sprite loops, especially the one for two wrestlers in a hold",
-  "Speed up the referee's sprites and the smaller parts of sprite building",
-  "Pack only the sprite size bits that are in use",
-  "Look at the vblank handler and game logic for more margin"
+  "Avoid re-uploading graphics that are already in place when a pose changes",
+  "Look at game logic for more margin"
  ],
- "updated": "2026-11-28T00:33:36-0500",
+ "updated": "2026-11-28T02:11:40-0500",
  "done": [
   {
    "ts": "2026-11-28T00:17:19-0500",
@@ -16,6 +14,14 @@
   {
    "ts": "2026-11-28T00:33:36-0500",
    "text": "Build, test harness and first three fast routines"
+  },
+  {
+   "ts": "2026-11-28T00:54:55-0500",
+   "text": "Referee, size-bit packing, skipping unchanged wrestlers"
+  },
+  {
+   "ts": "2026-11-28T01:35:11-0500",
+   "text": "Referee, size-bit packing, skipping unchanged wrestlers and shadows, sprites at the screen's edge"
   }
  ]
 }

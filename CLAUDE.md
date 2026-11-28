@@ -10,7 +10,7 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 
 - The trigger is the Option screen's Shadows setting. On, a four-man match ran at about three-quarters speed with long stretches at half. Auto (the default) turns shadows off for four wrestlers and still stuttered. Singles never drops a frame.
 - The rule for the patch: the game's output must not change. Every fast routine either produces what the original would have (sprite table, size bits, shadow tables, all of low RAM bar named scratch) or hands the work to the original. The one stated exception is the vblank tile upload, which skips pieces no sprite uses; video memory then differs from the original's in tiles that are never shown.
-- What is rewritten so far: the sprite routines for a wrestler alone (`$C1:18E7`), two in a hold (`$C1:1CB8`) and the referee (`$C1:3794`), the shadow table loop (`$C5:6AAD`), size-bit packing (`$80:DCFC`), the vblank tile upload (`$C1:3914`), plus a shortcut that leaves a wrestler's sprites alone when nothing about them changed since the pass before.
+- What is rewritten so far: the sprite routines for a wrestler alone (`$C1:18E7`), two in a hold (`$C1:1CB8`) and the referee (`$C1:3794`), the shadow table loop (`$C5:6AAD`), size-bit packing (`$80:DCFC`), the vblank tile upload (`$C1:3914` and `$C1:3AC7`), plus a shortcut that leaves a wrestler's sprites alone when nothing about them changed since the pass before.
 
 ## The ROMs
 
@@ -24,6 +24,7 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 
     python3 tools/build.py                 # build/sfpwxp-fast-en.sfc from build/sfpwxp-en.sfc with asar (checks the bytes it hooks first)
     python3 tools/equiv.py br --shadows on --frames 5000    # checking ROM: fast routine, then the original, on the same input; compares memory
+    tools/campaign.sh v11 30000            # the same over eight kinds of match at once (about 25 minutes)
     tools/bench.sh NAME build/ROM.sfc PREFIX br_on tag_on br_auto tag_auto 1v1_on    # ten-minute matches, results into progress/data/runs.jsonl
     python3 tools/progress.py note step "..."               # journal line for the progress page (also: status --phase --doing --next --done)
 
@@ -53,6 +54,10 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 - The patch keeps its notes on what it drew last pass in the two unused bytes after each staged size word (`$03A0 + 4n`); `tools/gaps.lua` showed nothing in the game reads or writes them. `tools/equiv.lua` leaves them out of its compare and its restore.
 - In the sprite code, `$82`-`$83` are used by the tile upload arithmetic. Scratch that looks free in one routine may not be in the next; check `src/speed.asm` for every use before taking a direct page byte.
 - The checking ROM's compare has to set aside calls an interrupt landed in: the NMI, and the timer IRQ too.
-- Free space the patch uses (checked blank by `tools/build.py`): `$C1:6F03`-`$7FFF`, `$C1:E4D6`-`$FFFF`, `$C5:44F4` (5,207 bytes). `$C5:33DB` (3,745 bytes) is still unused.
+- Free space the patch uses (checked blank by `tools/build.py`): `$C1:6F03`-`$7FFF` (sprite routines; nearly full in the checking build), `$C1:E4D6`-`$FFFF` (shadows, referee, edge sprites), `$C5:44F4` (5,207 bytes: packing, and the bit table below), `$C5:33DB` (3,745 bytes: vblank upload, nearly full). Code the object loop calls has to be in bank `$C1`.
+- `tools/build.py` writes `build/layerorder.asm` from the ROM before assembling: a bit per pose saying its sprite list is already in layer order, which lets the hold routine go through it once. 13,030 of 13,808 poses are.
+- A wrestler's pose (`$B0,X`) only changes on a pass that also gives him a tile upload list (`$C1:1636`, `$C1:0766`). His graphics bases (`$C6`-`$D7,X`, set by `$C1:0B1E`) can change without one, and kind 7's graphics are in RAM (`$7E:8000` up), not ROM.
+- Bank `$7F` is in use by the game, all of it. The spare RAM the patch has is the gap bytes and nothing else so far.
+- `tools/campaign.sh TAG [frames]` runs the checking ROM over eight kinds of match at once; do it for every build before trusting it. `tools/unused.lua` is too slow to finish as written (it asks for the CPU state on every RAM access).
 - asar: a branch to a label more than 127 bytes off fails at build time, and macro-local labels show up in the symbol file as `:macro_N_name`.
 - Run long jobs in the background and wait for their notification; don't run more than about eight emulators at once or the exact profiler times out.
