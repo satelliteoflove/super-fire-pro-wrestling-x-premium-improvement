@@ -19,7 +19,7 @@ for a = 0, 0x1FFF do if not (a >= 0x039E and a <= 0x059D and (a - 0x039E) % 4 >=
 for a = 0x3600, 0x3707 do ADDRS[#ADDRS + 1] = a end
 local SPRITE_SCRATCH = {{0x82, 0x83}, {0x88, 0x8B}, {0xB6, 0xB9}, {0xBE, 0xBF}}
 local IGNORES = {single = SPRITE_SCRATCH, pair = SPRITE_SCRATCH, shadow = {{0x92, 0x93}, {0x96, 0x97}},
-                 ref = {{0x88, 0x89}, {0xB6, 0xB7}, {0xBE, 0xBF}}}
+                 ref = {{0x82, 0x83}, {0x88, 0x89}, {0xB6, 0xB7}, {0xBE, 0xBF}}}
 local labels = {}
 for line in io.lines(EQUIV_SYM) do local n, a = line:match("^(%S+) (%x+)$"); if n then labels[n] = tonumber(a, 16) end end
 local log = io.open(OUT .. "/equiv.txt", "w")
@@ -75,7 +75,7 @@ for n in pairs(labels) do local name = n:match("^T_(.+)_before$"); if name then 
 -- how often a fast routine gave up and handed over to the original
 local bail = {}
 for n, a in pairs(labels) do
-  if not n:match("^:") and (n:match("_bail%a?$") or n:match("_orig$") or n:match("_hit$") or n:match("_miss$") or n:match("_same$") or n:match("_fill$") or n:match("^Edge%a%d$")) then bail[n] = 0; emu.addMemoryCallback(function() bail[n] = bail[n] + 1 end, emu.callbackType.exec, a, a, C, M) end
+  if not n:match("^:") and (n:match("_bail%a?$") or n:match("_orig$") or n:match("_hit$") or n:match("_miss$") or n:match("_same$") or n:match("_fill$") or n:match("^Edge%a%d$") or n:match("_bailk$") or n:match("_done$")) then bail[n] = 0; emu.addMemoryCallback(function() bail[n] = bail[n] + 1 end, emu.callbackType.exec, a, a, C, M) end
 end
 function on_end()
   for name, st in pairs(stats) do

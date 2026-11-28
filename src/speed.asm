@@ -93,6 +93,8 @@ endif
 !RefKX    = $88               ; ours
 !RefKY    = $B6
 !RefY     = $BE
+!RefKX8   = $82               ; x constant for 8x8 sprites
+!RefXE    = $8A               ; what turns an x offset byte into a number to add (until the end, when !RefAttr is set)
 
 ; ---- end of a pass ($80:DCFC): the sprites' size bits, a word each at $039E up, packed
 ;      four to a byte into the table the PPU gets ($037E-$039D)
@@ -957,17 +959,38 @@ endif
 
 ; -----------------------------------------------------------------------------------------
 ; The referee.  Up to 12 sprites; the list is in RAM (bank $7E): a word of x and y offsets
-; and a word of tile and flags per sprite.  Sprite k's tile number goes by its place: slots
-; 0-7 then 16-19, two apart.  The fast path is for the usual case: not mirrored, no tiles to
-; upload, 16x16 sprites wholly on the screen.  Anything else goes to the original's loop at
-; the sprite in question, with the loop's variables as it would have them.
+; and a word of tile and flags per sprite ($2000 = 16x16, else 8x8).  Sprite k's tile number
+; goes by its place: slots 0-7 then 16-19, two apart.  The fast path is for a referee the
+; right way up with no tiles to upload, and for sprites wholly on the screen; anything else
+; goes to the original (its loop, at the sprite in question, with the loop's variables as it
+; would have them).  Mirrored or not is a matter of three numbers set up beforehand.
 function refslot(k) = select(less(k, 8), k*2, k*2+$10)
 
 macro RefSprite(k)
       LDA.w $0002+(<k>*4),Y
       BIT #$2000
-      BEQ ?bail               ; an 8x8 sprite
-      LDA.w $0001+(<k>*4),Y
+      BNE ?big
+      LDA.w $0001+(<k>*4),Y   ; 8x8
+      AND #$00FF
+      EOR #$0080
+      CLC
+      ADC !RefKY
+      CMP #$00E8
+      BCS ?bail
+      STA !RefY
+      LDA.w $0000+(<k>*4),Y
+      AND #$00FF
+      EOR !RefXE
+      ADC !RefKX8             ; carry clear from the compare
+      CMP #$0100
+      BCS ?bail
+      STA.b <k>*4,X
+      STZ.w $0220+(<k>*4),X
+      BRA ?rest
+?bail:
+      LDA.w #<k>*4
+      JMP FastRef_bailk
+?big: LDA.w $0001+(<k>*4),Y
       AND #$00FF
       EOR #$0080
       CLC
@@ -977,50 +1000,33 @@ macro RefSprite(k)
       STA !RefY
       LDA.w $0000+(<k>*4),Y
       AND #$00FF
-      EOR #$0080
-      ADC !RefKX              ; carry clear from the compare
+      EOR !RefXE
+      ADC !RefKX
       CMP #$0100
       BCS ?bail
       STA.b <k>*4,X
+      LDA #$0002
+      STA.w $0220+(<k>*4),X
+?rest:
       LDA !RefY
       STA.b <k>*4+1,X
       LDA.w $0002+(<k>*4),Y
       AND #$C000
-      ORA #$2E00+refslot(<k>)
+      ORA.w #$2E00+refslot(<k>)
+      EOR !Flip
       STA.b <k>*4+2,X
-      LDA #$0002
-      STA.w $0220+(<k>*4),X
       DEC !RefLeft
       BNE ?more
-      LDA.b <k>*4+2,X
-      STA !RefAttr
-      TXA
-      CLC
-      ADC.w #(<k>+1)*4
-      STA !OamPtr
-      LDA.w #refslot(<k>+1)
-      STA !RefSlot
-      PLB
-      RTS
-?bail:
-      TYA
-      CLC
-      ADC.w #<k>*4
-      TAY
-      TXA
-      CLC
-      ADC.w #<k>*4
-      STA !OamPtr
-      LDA.w #refslot(<k>)
-      STA !RefSlot
-      JMP FastRef_bail
+      LDA.w #<k>*4
+      JMP FastRef_done
 ?more:
 endmacro
 
 FastRef:
+      LDA $A6,X
+      BNE .orig               ; tiles to upload
       LDA $B4,X
-      ORA $A6,X
-      BEQ +
+      BPL +                   ; upside down
 .orig:
       JMP !ObjRef
 +     PHB
@@ -1028,14 +1034,7 @@ FastRef:
       PLB
       PLB
       STZ !Upload
-      STZ !Flip
-      LDA $B6,X
-      SEC
-      SBC $0FA3
-      STA !FigX
-      SEC
-      SBC #$0080
-      STA !RefKX
+      STA !Flip
       LDA $B8,X
       SEC
       SBC $0FA5
@@ -1043,6 +1042,26 @@ FastRef:
       SEC
       SBC #$0080
       STA !RefKY
+      LDA $B6,X
+      SEC
+      SBC $0FA3
+      STA !FigX
+      BIT !Flip
+      BVS .mir
+      SEC
+      SBC #$0080
+      STA !RefKX
+      STA !RefKX8
+      LDA #$0080
+      BRA .set
+.mir: CLC
+      ADC #$0071              ; a mirrored 16x16 sprite is at -(offset + 15), an 8x8 one at -(offset + 7)
+      STA !RefKX
+      CLC
+      ADC #$0008
+      STA !RefKX8
+      LDA #$FF7F
+.set: STA !RefXE
       LDA $B0,X
       ASL A
       TAY
@@ -1076,6 +1095,46 @@ FastRef:
       %RefSprite(11)
 .bail:
       JMP !ObjRefLoop
+.bailk:                       ; A = 4 * the number of the sprite to hand over at
+      STA !RefY
+      TYA
+      CLC
+      ADC !RefY
+      TAY
+      TXA
+      CLC
+      ADC !RefY
+      STA !OamPtr
+      LDA !RefY
+      LSR A
+      CMP #$0010
+      BCC +
+      ADC #$000F
++     STA !RefSlot
+      JMP !ObjRefLoop
+.done:                        ; A = 4 * the number of the last sprite
+      STA !RefY
+      TXA
+      CLC
+      ADC !RefY
+      TAX
+      LDA $02,X
+      EOR !Flip
+      STA !RefAttr
+      TXA
+      CLC
+      ADC #$0004
+      STA !OamPtr
+      LDA !RefY
+      CLC
+      ADC #$0004
+      LSR A
+      CMP #$0010
+      BCC +
+      ADC #$000F
++     STA !RefSlot
+      PLB
+      RTS
 
 ; -----------------------------------------------------------------------------------------
 ; Zero the upload list entries of sprite slots <i> and up.  Y = the list, A = 0; goes back
