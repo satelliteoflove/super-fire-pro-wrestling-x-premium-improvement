@@ -555,6 +555,8 @@ macro CacheHit()
       STA !LastX
       LDA.w !C_lasty,Y
       STA !LastY
+      LDA.w !Gen              ; and it stands for the next pass too
+      STA.w !C_gen,Y
 endmacro
 
 ; A = pose number in, A = not 0 out if the pose's sprite list is in layer order.  Clobbers X, Y.
@@ -589,9 +591,7 @@ FastSingle:
       BEQ +
       JMP .miss
 +     %CacheCmpA(.miss)
-.hit:
-      %CacheHit()
-      RTS
+      JMP .hit
 .miss:
       %CachePutA()
       LDA #$0000
@@ -617,6 +617,9 @@ FastSingle:
 .bail:                        ; the original takes the figure from this sprite on
       STX !OamPtr
       JMP !ObjSingleLoop
+.hit:
+      %CacheHit()
+      RTS
 
 ; -----------------------------------------------------------------------------------------
 ; Two figures in a hold.  In: X = one figure's record; $5B,X = the other's.  Replaces $C1:1CB8.
@@ -661,9 +664,9 @@ FastPair:
       BNE .miss
       %KeyCmp(!B, .miss)
 .hit:
-      %CacheBase(0)
-      %CacheHit()
-      RTS
+      LDA.w !Gen
+      STA.w !C_gen,Y
+      JMP .hit2
 .miss:
       %CacheBase(0)
       %CachePutA()
@@ -748,6 +751,10 @@ FastPair:
 +     %CacheDone()
       LDA !SaveS
       TCS
+      RTS
+.hit2:
+      %CacheBase(0)
+      %CacheHit()
       RTS
 .bailA:                       ; the original takes over in the same loop, at the same sprite
       STX !OamPtr
@@ -1379,6 +1386,11 @@ macro GenTick()
       STZ.w !C_start+$80
       STZ.w !C_start+$100
       STZ.w !C_start+$180
+      LDA #$FFFF              ; (no shape has this number)
+      STA.w !C_sshape
+      STA.w !C_sshape+$80
+      STA.w !C_sshape+$100
+      STA.w !C_sshape+$180
 ?ok:  SEP #$20
 endmacro
 
