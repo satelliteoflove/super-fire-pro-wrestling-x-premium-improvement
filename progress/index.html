@@ -137,8 +137,7 @@ function load(){
       S.first=false;
       S.runs=parseJsonl(a[0]).filter(function(r){return r.build&&r.scenario&&isNum(r.speed)});
       S.runs.forEach(function(r,i){r._i=i});
-      S.runs.sort(function(x,y){var d=ts(x.ts)-ts(y.ts);return d||x._i-y._i});
-      S.journal=parseJsonl(a[1]).sort(function(x,y){return ts(y.ts)-ts(x.ts)});
+            S.journal=parseJsonl(a[1]).sort(function(x,y){return ts(y.ts)-ts(x.ts)});
       try{S.status=a[2].trim()?JSON.parse(a[2]):null}catch(e){S.status=null}
       render();
     }else stampOnly();
@@ -215,7 +214,8 @@ function lineChart(o){
       if(se.shape==='sq')s+='<rect x="'+(x-r)+'" y="'+(y-r)+'" width="'+2*r+'" height="'+2*r+'" fill="'+col+'" stroke="var(--surface)" stroke-width="1.5"/>';
       else s+='<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+col+'" stroke="var(--surface)" stroke-width="1.5"/>';
     });
-    if(pts.length&&o.endLabels!==false){var l=pts[pts.length-1];ends.push({y:Y(l.y),text:o.fmt(l.y,1),x:X(l.f)})}
+    if(o.allLabels)pts.forEach(function(p){s+='<text class="halo" x="'+X(p.f)+'" y="'+(Y(p.y)-(se.shape==='sq'?-20:11))+'" text-anchor="middle">'+o.fmt(p.y,1)+'</text>'});
+    if(pts.length&&o.endLabels!==false&&!o.allLabels){var l=pts[pts.length-1];ends.push({y:Y(l.y),text:o.fmt(l.y,1),x:X(l.f)})}
   });
   // end labels with simple collision avoidance
   ends.sort(function(a,b){return a.y-b.y});
@@ -241,16 +241,27 @@ function legendLines(list){
 }
 
 /* ---------- sections ---------- */
+function secTop(){return '<h1>Four-wrestler speed patch</h1><p class="sub">Goal: four wrestlers at full speed (100%) with Shadows on, using only the console\'s own CPU.</p>'}
+function secBuilds(){
+  var bl=builds();if(!bl.length)return '';
+  var h='<h2>Builds</h2><div class="card" style="padding-top:2px;padding-bottom:2px">';
+  bl.forEach(function(b){
+    var first=null;S.runs.forEach(function(r){if(!first&&r.build===b)first=r});
+    var note='';S.runs.forEach(function(r){if(r.build===b&&r.note)note=r.note});
+    h+='<div class="j"><span class="kind k-finding">'+esc(b)+'</span><time>'+when(first.ts)+(first.commit?' \u00b7 '+esc(first.commit):'')+'</time><p>'+esc(note||'No description.')+(b==='original'?'':'')+'</p></div>';
+  });
+  return h+'</div>';
+}
 function secStatus(){
-  var st=S.status,h='<h1>Four-wrestler speed patch</h1><p class="sub">Goal: four wrestlers at full speed with Shadows on, using only the console\'s own CPU.</p>';
-  h+='<div class="card" style="margin-top:10px"><div id="stamp" class="stamp"></div>';
+  var st=S.status,h='<h2>Status</h2>';
+  h+='<div class="card"><div id="stamp" class="stamp"></div>';
   if(!st||!(st.phase||st.doing)){h+='<p class="empty">No status written yet.</p>'}
   else{
     if(st.phase)h+='<h3 style="margin-top:10px">Phase</h3><p>'+esc(st.phase)+'</p>';
     if(st.doing)h+='<h3>Doing now</h3><p class="doing">'+esc(st.doing)+'</p>';
     if(st.next&&st.next.length)h+='<h3>Next</h3><ul class="plain">'+st.next.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul>';
     if(st.done&&st.done.length){
-      var d=st.done.slice(-5).reverse();
+      var seenD={},d=st.done.slice().reverse().filter(function(n){if(seenD[n.text])return false;seenD[n.text]=1;return true}).slice(0,5);
       h+='<h3 style="margin-top:10px">Done</h3><ul class="plain">'+d.map(function(n){return '<li>'+esc(n.text)+' <span class="note">('+when(n.ts)+')</span></li>'}).join('')+'</ul>';
     }
   }
@@ -268,13 +279,17 @@ function tile(sc,small){
   var sp=cur.speed,gap=1-sp;
   h+='<div class="big">'+pct(sp,0)+'</div>';
   h+='<div class="meter" aria-hidden="true"><i style="width:'+Math.max(0,Math.min(1,sp))*100+'%"></i>'+(p.orig&&p.late?'<u style="left:calc('+Math.min(1,p.orig.speed)*100+'% - 1px)"></u>':'')+'<s></s></div>';
-  h+='<div class="row">'+(p.late?'Build <b>'+esc(p.lateBuild)+'</b>':'Original game, no patched build yet')+'</div>';
+  h+='<div class="row">'+(p.late?'Build <b>'+esc(p.lateBuild)+'</b>':'Baseline only, no patched build yet')+'</div>';
   if(p.late&&p.orig)h+='<div class="row">Original: <b>'+pct(p.orig.speed,0)+'</b>, change <b>'+(sp>=p.orig.speed?'+':'')+((sp-p.orig.speed)*100).toFixed(1)+' points</b></div>';
   h+='<div class="row">'+(gap<=0.005?'<b>At full speed</b>':'Gap to 100%: <b>'+(gap*100).toFixed(1)+' points</b>')+'</div></div>';
   return h;
 }
 function secHeadline(){
-  var h='<h2>Where it stands against 100%</h2><div class="tiles">'+tile('br_on')+tile('tag_on')+'</div>';
+  var h='<h2>Where it stands against 100%</h2>';
+  var line=['br_on','tag_on'].map(function(k){var p=pair(k),c=p.late||p.orig;if(!c)return '';
+    return '<b>'+esc(scnName(k).replace(', Shadows on',''))+'</b> with Shadows on: '+(p.late&&p.orig?pct(p.orig.speed,1)+' originally, '+pct(p.late.speed,1)+' now (build '+esc(p.lateBuild)+'), ':pct(c.speed,1)+' (original game), ')+(c.speed>=0.995?'at 100%.':num((1-c.speed)*100,1)+' points from 100%.')}).filter(Boolean);
+  if(line.length)h+='<p>'+line.join('<br>')+'</p>';
+  h+='<div class="tiles">'+tile('br_on')+tile('tag_on')+'</div>';
   h+='<div class="tiles" style="margin-top:10px">'+tile('br_auto',1)+tile('tag_auto',1)+'</div>';
   h+='<p class="note">Speed is the average over a whole match. The black tick at the end of each bar is 100%. The gray tick is the original game.</p>';
   var warn=[],sing=[];
@@ -295,9 +310,18 @@ function secSeries(){
   var leg=legendLines(sers);
   var xt=bl.map(function(b,i){return {f:bl.length===1?0.5:i/(bl.length-1),label:b}});
   // thin out crowded labels
-  var maxLab=Math.max(1,Math.floor((W-92)/80));
+  var maxLab=Math.max(1,Math.floor((W-92)/64));
   if(bl.length>maxLab){var step=Math.ceil(bl.length/maxLab);xt=xt.filter(function(t,i){return i%step===0||i===bl.length-1})}
   xt=xt.map(function(t){if(t.label.length>12)t.label=t.label.slice(0,11)+'…';return t});
+  function mkLate(){
+    var two=sers.filter(function(x){return x.sc==='br_on'||x.sc==='tag_on'});
+    var series=two.map(function(se){return {name:se.name,color:se.color,dash:se.dash,shape:se.shape,pts:bl.map(function(b,i){var r=latestRun(b,se.sc);return {f:bl.length===1?0.5:i/(bl.length-1),y:r?r.late:null,tip:se.name+', build '+b+': '+(r?pct(r.late,1):'n/a')}})}});
+    var mx=0;series.forEach(function(s){s.pts.forEach(function(p){if(isNum(p.y))mx=Math.max(mx,p.y)})});
+    if(!mx&&!series.some(function(s){return s.pts.some(function(p){return isNum(p.y)})}))return '<div class="card"><h3>Passes that ran long</h3><p class="empty">No data yet.</p></div>';
+    var hi=Math.max(0.1,Math.ceil(mx*11)/10),yt=niceTicks(0,hi,4);hi=Math.max(hi,yt[yt.length-1]);
+    return '<div class="card"><h3>Passes that ran long</h3><p class="note" style="margin-top:0">Share of passes that took two frames, with Shadows on. This has to reach 0%.</p>'+legendLines(two)+
+      lineChart({W:W,H:220,series:series,xt:xt,ymin:-hi*0.13,ymax:hi,yt:yt,fmt:function(v){return pct(v,1)},target:0,allLabels:true,label:'Passes that ran long',pr:20,xpad:34})+'</div>';
+  }
   function mk(key,title,desc,fmt,ymin,ymax,yt,target,tl){
     var series=sers.map(function(se){
       return {name:se.name,color:se.color,dash:se.dash,shape:se.shape,pts:bl.map(function(b,i){
@@ -317,7 +341,7 @@ function secSeries(){
   h+=leg;
   h+='<div class="grid grid2">'+
     mk('speed','Average speed','Higher is better. Dotted line is the 100% target.',fp,spLo,function(){return 1.04},spTicks,1,'target')+
-    mk('late','Passes that ran long','Share of passes that took two frames. Lower is better; the goal is 0%.',fp,function(){return 0},function(v){return Math.max(0.1,Math.ceil(Math.max.apply(null,v)*11)/10)},function(lo,hi){return niceTicks(lo,hi,4)},0,'')+
+    mkLate()+
     mk('worst60','Slowest minute','Speed in the worst 60 seconds of the match. Higher is better.',fp,spLo,function(){return 1.04},spTicks,1,'target')+
     '</div>';
   if(bl.length===1)h+='<p class="note">Only one build has been measured so far, so each scenario shows as a single point. Lines will join the points as builds are added.</p>';
@@ -331,43 +355,76 @@ function secBreakdown(){
   if(!scs.length)return h+'<p class="empty">No runs yet.</p>';
   var cardOf=function(sc){
     var p=pair(sc),rows=[];
-    if(p.late){rows.push({lab:'Original',r:p.orig,o:1});rows.push({lab:'Build '+p.lateBuild,r:p.late})}
-    else rows.push({lab:'Original (latest build)',r:p.orig});
-    rows=rows.filter(function(x){return x.r&&x.r.comp});
+    if(p.late){rows.push({lab:'Original',comp:p.orig&&p.orig.comp,o:1});rows.push({lab:'Build '+p.lateBuild,comp:p.late.comp})}
+    else rows.push({lab:'Original (latest build)',comp:p.orig&&p.orig.comp});
+    rows=rows.filter(function(x){return x.comp});
     if(!rows.length)return '';
-    var W=chartW(2),pl=6,pr=46,pw=W-pl-pr,rowH=50,H=rows.length*rowH+34;
-    var mx=1.15;rows.forEach(function(x){var t=0;COMP.forEach(function(c){t+=x.r.comp[c[0]]||0});x.t=t;mx=Math.max(mx,t*1.03)});
-    function X(v){return pl+pw*v/mx}
-    var s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Frame time breakdown, '+esc(scnName(sc))+'">';
-    var tk=[0,0.25,0.5,0.75,1.0];if(mx>1.25)tk.push(1.25);
-    tk.forEach(function(v){
-      s+='<line class="g" x1="'+X(v)+'" x2="'+X(v)+'" y1="4" y2="'+(H-26)+'"/>';
-      s+='<text class="dim" x="'+X(v)+'" y="'+(H-6)+'" text-anchor="'+(v===0?'start':'middle')+'">'+(v===0?'0':v===1?'1.0':v)+'</text>';
-    });
-    rows.forEach(function(x,i){
-      var y=4+i*rowH+20,x0=X(0),tp=[];
-      s+='<text x="'+pl+'" y="'+(y-6)+'">'+(x.o?'<tspan class="dim">':'<tspan>')+esc(x.lab)+'</tspan><tspan class="dim"> · '+(x.r.comp.sprites!=null?Math.round(x.r.comp.sprites)+' sprites':'')+'</tspan></text>';
-      COMP.forEach(function(c){
-        var v=x.r.comp[c[0]]||0,w=pw*v/mx;
-        tp.push(c[1]+': '+pct(v,1));
-        if(w<=0)return;
-        var gw=Math.max(0,w-1.5);
-        s+='<rect x="'+x0+'" y="'+y+'" width="'+gw+'" height="24" rx="2" style="fill:var('+c[2]+')"/>';
-        if(w>=28)s+='<text x="'+(x0+gw/2)+'" y="'+(y+17)+'" text-anchor="middle" style="fill:var(--onseg)">'+Math.round(v*100)+'</text>';
-        x0+=w;
-      });
-      s+='<text class="halo" x="'+(x0+5)+'" y="'+(y+17)+'">'+num(x.t,2)+'</text>';
-      var tt=x.lab+' ('+scnName(sc)+')\n'+tp.join('\n')+'\nTotal: '+num(x.t,2)+' of a frame';
-      s+='<rect x="0" y="'+(y-2)+'" width="'+W+'" height="28" fill="transparent"'+tipAttr(tt)+'/>';
-    });
-    s+='<line class="tgt" x1="'+X(1)+'" x2="'+X(1)+'" y1="0" y2="'+(H-26)+'"/>';
-    s+='</svg>';
-    return '<div class="card"><h3>'+esc(scnName(sc))+'</h3>'+s+'</div>';
+    return '<div class="card"><h3>'+esc(scnName(sc))+'</h3>'+stackSvg(rows,scnName(sc))+'</div>';
   };
   var four=scs.filter(function(k){return FOUR.indexOf(k)>=0}),rest=scs.filter(function(k){return FOUR.indexOf(k)<0});
   var cards=four.map(cardOf).join('');
   if(rest.length)cards+='</div><details style="margin-top:10px"><summary style="min-height:44px;line-height:44px;cursor:pointer">Other scenarios ('+rest.length+')</summary><div class="grid grid2">'+rest.map(cardOf).join('')+'</div></details><div>';
   return h+'<div class="grid grid2">'+cards+'</div><p class="note">Segment numbers are percent of one frame. The number after each bar is the total as a fraction of a frame.</p>';
+}
+function stackSvg(rows,name){
+  var W=chartW(2),pl=6,pr=44,pw=W-pl-pr,rowH=50,H=rows.length*rowH+34;
+  var mx=1.15;rows.forEach(function(x){var t=0;COMP.forEach(function(c){t+=x.comp[c[0]]||0});x.t=t;mx=Math.max(mx,t*1.03)});
+  function X(v){return pl+pw*v/mx}
+  var s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Frame time breakdown, '+esc(name)+'">';
+  var tk=[0,0.25,0.5,0.75,1.0];if(mx>1.25)tk.push(1.25);
+  tk.forEach(function(v){
+    s+='<line class="g" x1="'+X(v)+'" x2="'+X(v)+'" y1="4" y2="'+(H-26)+'"/>';
+    s+='<text class="dim" x="'+X(v)+'" y="'+(H-6)+'" text-anchor="'+(v===0?'start':'middle')+'">'+(v===0?'0':v===1?'1.0':v)+'</text>';
+  });
+  rows.forEach(function(x,i){
+    var y=4+i*rowH+20,x0=X(0),tp=[];
+    s+='<text x="'+pl+'" y="'+(y-6)+'"><tspan'+(x.o?' class="dim"':'')+'>'+esc(x.lab)+'</tspan><tspan class="dim">'+(x.comp.sprites!=null?' \u00b7 '+Math.round(x.comp.sprites)+' sprites':'')+'</tspan></text>';
+    COMP.forEach(function(c){
+      var v=x.comp[c[0]]||0,w=pw*v/mx;
+      tp.push(c[1]+': '+pct(v,1));
+      if(w<=0)return;
+      var gw=Math.max(0,w-1.5);
+      s+='<rect x="'+x0+'" y="'+y+'" width="'+gw+'" height="24" rx="2" style="fill:var('+c[2]+')"/>';
+      if(w>=28)s+='<text x="'+(x0+gw/2)+'" y="'+(y+17)+'" text-anchor="middle" style="fill:var(--onseg)">'+Math.round(v*100)+'</text>';
+      x0+=w;
+    });
+    s+='<text x="'+(W-pr+6)+'" y="'+(y+17)+'">'+num(x.t,2)+'</text>';
+    s+='<rect x="0" y="'+(y-2)+'" width="'+W+'" height="28" fill="transparent"'+tipAttr(x.lab+' ('+name+')\n'+tp.join('\n')+'\nTotal: '+num(x.t,2)+' of a frame')+'/>';
+  });
+  s+='<line class="tgt" x1="'+X(1)+'" x2="'+X(1)+'" y1="0" y2="'+(H-26)+'"/>';
+  return s+'</svg>';
+}
+function secLong(){
+  var h='<h2>Where the time goes in the long passes</h2><p class="note">The same breakdown, but only for the passes that took two frames. This is what still has to shrink. Totals are above 1.0 because these passes did not fit in one frame.</p>'+picker();
+  var p=pair(S.sel),rows=[];
+  if(p.orig&&p.orig.comp_late)rows.push({lab:'Original, long passes',comp:p.orig.comp_late,o:1});
+  if(p.late&&p.late.comp_late)rows.push({lab:'Build '+p.lateBuild+', long passes',comp:p.late.comp_late});
+  if(!rows.length)return h+'<p class="empty">No long-pass breakdown for this scenario.</p>';
+  return h+'<div class="card"><h3>'+esc(scnName(S.sel))+'</h3>'+stackSvg(rows,scnName(S.sel))+'</div>';
+}
+function secSprites(){
+  var h='<h2>By number of sprites on screen</h2><p class="note">A sprite is one movable picture on screen; more of them means more work building the sprite table. Shown for the four-man battle royal with Shadows on, original against the latest build. Points with few passes behind them are noisy.</p>';
+  var p=pair('br_on'),runs=[];
+  if(p.late)runs=[{n:'Original',r:p.orig,c:'--orig'},{n:'Build '+p.lateBuild,r:p.late,c:'--latest'}];
+  else if(p.orig)runs=[{n:'Original (latest build)',r:p.orig,c:'--latest'}];
+  runs=runs.filter(function(x){return x.r&&x.r.by_sprites&&x.r.by_sprites.length});
+  if(!runs.length)return h+'<p class="empty">No data yet.</p>';
+  var set={};runs.forEach(function(x){x.r.by_sprites.forEach(function(b){set[b.sprites]=1})});
+  var ks=Object.keys(set).map(Number).sort(function(a,b){return a-b}),k0=ks[0],k1=ks[ks.length-1],W=chartW(2);
+  function f(k){return k1>k0?(k-k0)/(k1-k0):0.5}
+  function mk(key,title,fmt,target,tl,ymin,ymaxF){
+    var series=runs.map(function(x){return {name:x.n,color:x.c,pts:x.r.by_sprites.map(function(b){return {f:f(b.sprites),y:b[key]}})}});
+    var hits=ks.map(function(k){var t=k+' sprites';runs.forEach(function(x){var b=x.r.by_sprites.filter(function(q){return q.sprites===k})[0];t+='\n'+x.n+': '+(b?fmt(b[key],key==='load'?2:1)+' ('+b.passes+' passes)':'no passes')});return {f:f(k),w:Math.max(12,(W-92)/ks.length),tip:t}});
+    var mx=0;series.forEach(function(s){s.pts.forEach(function(q){if(isNum(q.y))mx=Math.max(mx,q.y)})});
+    var hi=ymaxF(mx),yt=niceTicks(ymin,hi,4);hi=Math.max(hi,yt[yt.length-1]);
+    var xt=[];ks.forEach(function(k,i){if(i%Math.max(1,Math.ceil(ks.length/6))===0)xt.push({f:f(k),label:String(k)})});
+    return '<div class="card"><h3>'+title+'</h3>'+cmpLegend(p)+lineChart({W:W,H:200,series:series,xt:xt,ymin:ymin,ymax:hi,yt:yt,fmt:fmt,target:target,targetLabel:tl,hits:hits,markers:false,endLabels:false,pr:10,label:title})+'<p class="note" style="margin:0">Sprites on screen</p></div>';
+  }
+  var lm=1;runs.forEach(function(x){x.r.by_sprites.forEach(function(b){if(isNum(b.load))lm=Math.min(lm,b.load)})});
+  h+='<div class="grid grid2">'+
+   mk('load','Load by sprite count',function(v,d){return num(v,d==null?2:2)},1,'1.0 = one frame',Math.max(0,Math.floor((lm-0.05)*10)/10),function(m){return Math.max(1.1,m*1.03)})+
+   mk('late','Long passes by sprite count',function(v,d){return pct(v,d==null?0:d?1:0)},0,'',0,function(m){return Math.max(0.1,m*1.1)})+'</div>';
+  return h;
 }
 function picker(){
   var scs=scenariosWithData();
@@ -472,7 +529,7 @@ function stampOnly(){
 function render(){
   var y=window.scrollY;
   S.widthKey=app.clientWidth+'';
-  app.innerHTML=secStatus()+secHeadline()+secSeries()+secBreakdown()+secHist()+secTimeline()+secJournal()+secTable();
+  app.innerHTML=secTop()+secHeadline()+secStatus()+secSeries()+secBuilds()+secBreakdown()+secLong()+secSprites()+secHist()+secTimeline()+secJournal()+secTable();
   stampOnly();
   window.scrollTo(0,y);
 }
