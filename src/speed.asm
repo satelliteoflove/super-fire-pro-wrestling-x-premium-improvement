@@ -71,6 +71,8 @@ endif
 !C_lastx  = !Cache+64
 !C_lasty  = !Cache+68
 !C_pend   = !Cache+72         ; the table pointer it started at, while it is being drawn
+!EdgeRet  = $82               ; where the off-screen sprite code goes back to (scratch, free once the upload list is done)
+!C_first  = !Cache+92         ; 3 words: the figure's first table entry and its staged size
 !C_sgen   = !Cache+76         ; shadows: the pass the wrestler's shadow table was last filled on,
 !C_sshape = !Cache+80         ; and from what: the shape, the flip, the place on screen
 !C_sflip  = !Cache+84
@@ -102,9 +104,9 @@ endif
 ;      vblank at most, each with a list of 32 sources (3 bytes each: address, bank) for 32
 ;      transfers of 64 bytes, one after another in video memory.
 !HookUp1        = $C13914     ; STA $2116 : LDA #$10C9 : TCS : SEP #$20, then the 32 transfers
-!UpAfter1       = $3ABD
+!UpAfter1       = $C13ABD
 !HookUp2        = $C13AC7     ; the same for the second list ($112B)
-!UpAfter2       = $3C75
+!UpAfter2       = $C13C75
 
 ; ---- shadows ($C5:6AAD builds one wrestler's window table, 32 lines)
 !HookShadow     = $C56AC5     ; LDA $B4,X : STA $90, then the loop over the lines
@@ -148,9 +150,9 @@ endif
 org !PackAfter
 T_pack_after:
 org !HookUp1
-      JMP FastUp1
+      JML FastUp1
 org !HookUp2
-      JMP FastUp2
+      JML FastUp2
 
 org $C16F03
 ; -----------------------------------------------------------------------------------------
@@ -196,7 +198,13 @@ macro Sprite(kind, flip, bail, d)
     endif
       CMP #$0100
       BCC ?in
-?out: JMP <bail>
+?out: LDA.w #?ret             ; partly or wholly off the screen: the long way, then back here
+      STA !EdgeRet
+    if <d> == 0
+      JMP EdgeA<flip>
+    else
+      JMP EdgeB<flip>
+    endif
 ?in:  STA !LastX
       STA $00,X
       ADC #$0010              ; carry clear again
@@ -234,6 +242,7 @@ macro Sprite(kind, flip, bail, d)
       INX
       INX
       INX
+?ret:
 endmacro
 
 ; The loop over a figure's sprites.  Ends at <done> with X = table pointer.
@@ -503,6 +512,13 @@ macro CacheDone()
       STA.w !C_end,Y
       LDA.w !C_pend,Y
       STA.w !C_start,Y
+      TAX
+      LDA $00,X
+      STA.w !C_first,Y
+      LDA $02,X
+      STA.w !C_first+4,Y
+      LDA.w $0220,X
+      STA.w !C_first+8,Y
       LDA !LastX
       STA.w !C_lastx,Y
       LDA !LastY
@@ -512,7 +528,16 @@ macro CacheDone()
 ?no:
 endmacro
 
+; The first entry is put back: the figure drawn before this one may have left the makings
+; of a sprite there that it then dropped (they go where the next figure starts).
 macro CacheHit()
+      LDX !OamPtr
+      LDA.w !C_first,Y
+      STA $00,X
+      LDA.w !C_first+4,Y
+      STA $02,X
+      LDA.w !C_first+8,Y
+      STA.w $0220,X
       LDA.w !C_end,Y
       STA !OamPtr
       LDA.w !C_lastx,Y
@@ -534,10 +559,10 @@ FastSingle:
       %FigSetup(0, !Count2)
       %CacheBase(0)
       LDA !Upload
-      BNE .miss               ; new tiles to list: that has to be done, and the sprites with it
-      LDA.w !C_mode,Y
-      BNE .miss
-      %CacheCmpA(.miss)
+      ORA.w !C_mode,Y         ; new tiles to list: that has to be done, and the sprites with it
+      BEQ +
+      JMP .miss
++     %CacheCmpA(.miss)
 .hit:
       %CacheHit()
       RTS
@@ -1076,66 +1101,125 @@ ZeroTab:
       dw Zero8, Zero9, Zero10, Zero11, Zero12, Zero13, Zero14, Zero15, Zero16
 
 ; -----------------------------------------------------------------------------------------
-; Vblank: a wrestler's new tiles.  As the original, entry by entry, except that an entry
-; that is all zero is skipped (the original would send 64 bytes of the direct page to tiles
-; no sprite uses).  Two copies of each entry's code: V for when video memory's address is
-; where this entry's tiles go (the entry before was sent), S for when it isn't (the entry
-; before was skipped) and has to be set first.
-; In: A = the wrestler's address in video memory, X = $0040, D = $4300, 16-bit A.
-macro UpEntry(n, vbase, k, k1)
-Up<n>_V<k>:
-      PLY
-      BNE ?vdo
-      PLA
-      BEQ Up<n>_S<k1>
-      BRA ?vgo
-?vdo: PLA
-?vgo: STY $02
-      STA $04
-      STX $05
-      LDA #$01
-      STA $420B
-      BRA Up<n>_V<k1>
-Up<n>_S<k>:
-      PLY
-      BNE ?sdo
-      PLA
-      BEQ Up<n>_S<k1>
-      BRA ?sgo
-?sdo: PLA
-?sgo: STA $04
-      REP #$20
-      LDA.w <vbase>
+; A sprite that is partly or wholly off the screen, done as the original does it, step for
+; step: the size word is staged first (with the ninth bit of x), then x is stored, then y,
+; and a sprite that turns out to be wholly off is dropped at whichever step finds it out,
+; leaving what was stored.  In: X = table pointer, Y = list index, !EdgeRet = where to go
+; back to.  Out: X moved on if the sprite was kept.
+; A figure that had a sprite dropped isn't remembered for the next pass: what a dropped
+; sprite leaves behind lies past the figure's last entry, where the next figure draws.
+macro EdgeSprite(d, flip)
+      STX !OamPtr
+      LDA [!Tiles+<d>],Y
+      XBA
+      AND #$000F
+      ASL A
+      TAX                     ; sprite kind * 2
+      LDA [!Offs+<d>],Y
+      AND #$00FF
+    if <flip>
+      EOR #$FF7F
+    else
+      EOR #$0080
+    endif
       CLC
-      ADC.w #<k>*32
-      STA $2116
-      SEP #$20
-      STY $02
-      STX $05
-      LDA #$01
-      STA $420B
-endmacro
-
-macro UpList(n, vbase, list, after)
-      STA $2116
-      LDA.w #<list>-1
+      ADC !KX
+      CLC
+      ADC.w $A982,X
+      STA !LastX
+      LDA [!Offs+<d>],Y
+      XBA
+      AND #$00FF
+      EOR #$0080
+      CLC
+      ADC !KY
+      CLC
+      ADC.w $A982,X
+      STA !LastY
+      LDA.w $A970,X
+      LDX !OamPtr
+      BIT !LastX
+      BPL +
+      ORA #$0001
++     STA.w $0220,X
+      LDA !LastX
+      CMP #$0100
+      BCC ?xok
+      CMP #$FFF1
+      BCC ?rej
+?xok: STA $00,X
+      ADC #$0010
+      LSR A
       TCS
-      SEP #$20
-    !k = 0
-    while !k < 32
-      !k1 #= !k+1
-      %UpEntry(<n>, <vbase>, !k, !k1)
-      !k #= !k+1
-    endwhile
-Up<n>_V32:
-Up<n>_S32:
-      JMP <after>
+      LDA !LastY
+      CMP #$00F0
+      BCC ?yok
+      CMP #$FFF1
+      BCC ?rej
+?yok: STA $01,X
+      TSC
+      CMP !RopeXR
+      BCC ?left
+      SBC !LastY
+      ADC !RopeYR
+      BMI ?p92
+?p30: LDA #$3000
+      BRA ?attr
+?left:
+      CMP !RopeXL
+      BCS ?p92
+      ADC !LastY
+      CMP !RopeYL
+      BCC ?p30
+?p92: LDA !Prio+<d>
+?attr:
+      ORA !Attr+<d>
+      ORA.w !SlotAttr,Y
+      STA $02,X
+      LDA [!Tiles+<d>],Y
+      AND #$C000
+      EOR !Flip+<d>
+      ORA $02,X
+      STA $02,X
+      LDA [!Tiles+<d>],Y
+      AND #$0F00
+      CMP #$0500
+      BCC ?done
+      CMP #$0700
+      BCS ?done
+      LDA $02,X
+      ORA #$0200
+      STA $02,X
+?done:
+      INX
+      INX
+      INX
+      INX
+      JMP (!EdgeRet)
+?rej: LDA !UpBase             ; (the first figure's block, also for the second figure of a hold)
+      LDX #$0000
+      CMP.w #$0B7D+$C6
+      BCC ?blk
+      LDX #$0080
+      CMP.w #$0C81+$C6
+      BCC ?blk
+      LDX #$0100
+      CMP.w #$0D85+$C6
+      BCC ?blk
+      LDX #$0180
+?blk: STZ.w !C_pend,X
+      LDX !OamPtr
+      JMP (!EdgeRet)
 endmacro
 
-FastUp1:
-      %UpList(1, $10C8, $10CA, !UpAfter1)
-FastUp2:
-      %UpList(2, $112A, $112C, !UpAfter2)
+EdgeA0:
+      %EdgeSprite(0, 0)
+EdgeA1:
+      %EdgeSprite(0, 1)
+EdgeB0:
+      %EdgeSprite(!B, 0)
+EdgeB1:
+      %EdgeSprite(!B, 1)
 
 SpeedEnd2:
 assert SpeedEnd2 <= $C20000
@@ -1203,3 +1287,70 @@ endif
 
 SpeedEnd3:
 assert SpeedEnd3 <= $C544F4+5207
+
+; =========================================================================================
+org $C533DB
+; -----------------------------------------------------------------------------------------
+; Vblank: a wrestler's new tiles.  As the original, entry by entry, except that an entry
+; that is all zero is skipped (the original would send 64 bytes of the direct page to tiles
+; no sprite uses).  Two copies of each entry's code: V for when video memory's address is
+; where this entry's tiles go (the entry before was sent), S for when it isn't (the entry
+; before was skipped) and has to be set first.
+; In: A = the wrestler's address in video memory, X = $0040, D = $4300, 16-bit A.
+macro UpEntry(n, vbase, k, k1)
+Up<n>_V<k>:
+      PLY
+      BNE ?vdo
+      PLA
+      BEQ Up<n>_S<k1>
+      BRA ?vgo
+?vdo: PLA
+?vgo: STY $02
+      STA $04
+      STX $05
+      LDA #$01
+      STA $420B
+      BRA Up<n>_V<k1>
+Up<n>_S<k>:
+      PLY
+      BNE ?sdo
+      PLA
+      BEQ Up<n>_S<k1>
+      BRA ?sgo
+?sdo: PLA
+?sgo: STA $04
+      REP #$20
+      LDA.w <vbase>
+      CLC
+      ADC.w #<k>*32
+      STA $2116
+      SEP #$20
+      STY $02
+      STX $05
+      LDA #$01
+      STA $420B
+endmacro
+
+macro UpList(n, vbase, list, after)
+      STA $2116
+      LDA.w #<list>-1
+      TCS
+      SEP #$20
+    !k = 0
+    while !k < 32
+      !k1 #= !k+1
+      %UpEntry(<n>, <vbase>, !k, !k1)
+      !k #= !k+1
+    endwhile
+Up<n>_V32:
+Up<n>_S32:
+      JML <after>
+endmacro
+
+FastUp1:
+      %UpList(1, $10C8, $10CA, !UpAfter1)
+FastUp2:
+      %UpList(2, $112A, $112C, !UpAfter2)
+
+SpeedEnd4:
+assert SpeedEnd4 <= $C533DB+3745

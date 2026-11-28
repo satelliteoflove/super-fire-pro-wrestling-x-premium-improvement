@@ -39,7 +39,7 @@ EXPECT = [
 ]
 
 # where the patch's code goes: unused space in the original (all $FF or all $00)
-FREE = [(0xC16F03, 0x8000 - 0x6F03), (0xC1E4D6, 0x10000 - 0xE4D6), (0xC544F4, 5207)]
+FREE = [(0xC16F03, 0x8000 - 0x6F03), (0xC1E4D6, 0x10000 - 0xE4D6), (0xC544F4, 5207), (0xC533DB, 3745)]
 
 
 def main():
