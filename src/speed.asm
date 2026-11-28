@@ -84,6 +84,7 @@ endif
 !C_utiles = !Cache+104        ; the sprite list (address) of the pose his tiles were last listed for
 !C_ubc    = !Cache+108        ; low byte: that list's bank.  High byte: twice its sprite count, with bit 7
                               ; set until the list has been sent; 0 = nothing known
+!DrawHist = !Cache+112        ; bit 0: the match's drawing code has run this pass; bit 1: and on the pass before
 !OldTiles = $88               ; (long pointer and count while a list is being made)
 !OldCount2 = $B6
 ; a hold being drawn (words past what the second wrestler's block uses)
@@ -1395,6 +1396,8 @@ macro SortIn(c)
 endmacro
 
 FastSort:
+      LDA #$0001              ; (for PackAll)
+      TSB.w !DrawHist
       LDY #$0000
       %SortIn(0)
       %SortIn(1)
@@ -1609,9 +1612,47 @@ macro PackByte(g)
       STA.w $037E+<g>
 endmacro
 
+; In a match, the staged size words are written as sprites are, from the start of the table
+; up to where the pass's last sprite ended ($E0 by now; the object loop also clears the word
+; just past it).  Words further up are as they were when they were last packed, and so are
+; their bytes.  So only the bytes up to that point are packed again.  Other screens stage
+; sizes in other ways: everything is packed unless the match's drawing code has run on this
+; pass and the one before.
 macro PackAll()
+      REP #$20
+      LDA.w !DrawHist
+      TAX
+      ASL A
+      AND #$0002
+      STA.w !DrawHist
+      CPX #$0003
+      BNE Pack31
+      LDA $E0
+      SEC
+      SBC #$017E
+      BCC Pack31              ; (not in the table: pack it all)
+      LSR A
+      LSR A
+      LSR A
+      LSR A
+      CMP #$0020
+      BCS Pack31
+      ASL A
+      TAX
+      SEP #$20
+      JMP (PackTab,X)
+PackTab:
+    !g = 0
+    while !g < 32
+      dw Pack!g
+      !g #= !g+1
+    endwhile
     !g = 31
     while !g >= 0
+Pack!g:
+    if !g == 31
+      SEP #$20
+    endif
       %PackByte(!g)
       !g #= !g-1
     endwhile
@@ -1640,13 +1681,6 @@ macro GenTick()
 ?ok:  SEP #$20
 endmacro
 
-FastPack:
-      %GenTick()
-      %PackAll()
-      LDX #$039E              ; the registers as the loop leaves them
-      LDY #$0000
-      JML !PackAfter
-
 if !TEST
 TestPack:
       %GenTick()
@@ -1658,6 +1692,13 @@ T_pack_mid:
       LDX #$059E
       LDY #$0020
       JML !PackLoop
+else
+FastPack:
+      %GenTick()
+      %PackAll()
+      LDX #$039E              ; the registers as the loop leaves them
+      LDY #$0000
+      JML !PackAfter
 endif
 
 LayerOrderBits:
