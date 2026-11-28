@@ -1,10 +1,10 @@
 #!/bin/sh
 # Put the release together in build/release/: the BPS patch against the Japanese ROM, the readme, and a zip of the two.
-#   tools/release.sh [VERSION]        (default 1.0)
+#   tools/release.sh [VERSION]        (default 0.9, the test release)
 # Builds from the source as it is, checks the patch applies back to the same ROM, and checks the CRC32s the readme gives.
 set -e
 cd "$(dirname "$0")/.."
-V=${1:-1.0}
+V=${1:-0.9}
 JP="Super Fire Pro Wrestling X Premium (Japan).sfc"
 NAME=Super-Fire-Pro-Wrestling-X-Premium-Speed-Improvement-v$V
 OUT=build/release

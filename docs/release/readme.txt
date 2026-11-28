@@ -1,5 +1,5 @@
 Super Fire Pro Wrestling X Premium Speed Improvement Patch
-Version 1.0
+Version 0.9 (test release)
 by Christopher Childress (satelliteoflove)
 
 
@@ -19,6 +19,30 @@ falling behind.
 
 It works with the English translation. See "USING IT WITH THE ENGLISH
 TRANSLATION" below.
+
+
+THIS IS A TEST RELEASE
+----------------------
+
+I'm not familiar with this game, so I'm less likely to catch a nuanced
+problem the patch might have created. Before I call it 1.0, I'd like to hear
+from those who've experienced the slowdowns whether they're fixed for you,
+and whether anything looks or plays differently than it should.
+
+A few things would be especially useful to hear about:
+
+  - Four-wrestler matches (battle royal and tag) with Shadows on.
+  - Anything that looks different from the original: flickering or missing
+    sprites, a wrestler drawn in front of the ropes when he should be behind
+    them or the other way around, or shadows that look wrong. Those are the
+    parts of the game the patch rewrote.
+  - Real hardware. I don't have a flash cartridge or an FPGA console, so
+    it's only been run in emulators.
+
+Please say what you played it on and whether you had the translation on.
+You can reply in the thread on RHDN's "Personal Projects" forum, or open an
+issue at
+https://github.com/satelliteoflove/super-fire-pro-wrestling-x-premium-improvement
 
 
 WHAT THE PATCH CHANGES
@@ -84,7 +108,7 @@ HOW TO APPLY
 ------------
 
   The patch is a BPS file,
-  Super-Fire-Pro-Wrestling-X-Premium-Speed-Improvement-v1.0.bps. Apply it
+  Super-Fire-Pro-Wrestling-X-Premium-Speed-Improvement-v0.9.bps. Apply it
   with Flips, or in a browser with Rom Patcher JS
   (https://www.marcrobledo.com/RomPatcher.js/). Both check that you've given
   them the right ROM.
@@ -161,8 +185,11 @@ CREDITS
   Thanks to the authors of Mesen 2, bsnes, Snes9x, asar, Flips and Rom
   Patcher JS, all of which were a big help in making and testing this.
 
+  The source and notes are at
+  https://github.com/satelliteoflove/super-fire-pro-wrestling-x-premium-improvement
+
 
 VERSION HISTORY
 ---------------
 
-  1.0 (2026-11-28)  First release.
+  0.9 (2026-11-28)  Test release.
