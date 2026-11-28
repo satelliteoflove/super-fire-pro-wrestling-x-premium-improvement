@@ -42,6 +42,7 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
     python3 tools/boxtest.py build/sfpwxp-en.sfc             # the box rule against the original's arithmetic, offline
 
     python3 tools/coretest.py build/sfpwxp-en.sfc br --core bsnes       # speed in bsnes / snes9x (libretro)
+    python3 tools/readme_chart.py          # docs/img/pass-times-{light,dark}.svg, the README's chart, from progress/data/runs.jsonl (rerun after a new benchmark)
     tools/release.sh 0.9                   # build/release/: the BPS against the Japanese ROM, docs/release/readme.txt, and a zip of the two
     python3 tools/bps.py info build/release/*.bps            # tools/bps.py also has create and apply
     python3 tools/nav.py build/sfpwxp-en.sfc --load STATE down down start   # step through menus, a screenshot per press

@@ -7,6 +7,19 @@ the wrestlers, their shadows and the referee so that it takes much less time.
 
 It works with Brian's English translation.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/pass-times-dark.svg">
+  <img src="docs/img/pass-times-light.svg" width="760" alt="Chart: the share of passes by how long they take, in a four-wrestler battle royal with Shadows on. The original's passes bunch up around 95% of a video frame and a third of them run past 100%. The patched game's are spread between 45% and 95%, and about one in 750 runs past 100%.">
+</picture>
+
+The game does its work in passes: it reads the controllers, moves the wrestlers and builds the
+picture, and it has one video frame (a 60th of a second) to finish. A pass that takes longer
+misses the frame, the old picture stays up for a second frame, and the game runs that much
+slower. That's all the slowdown is. In the original's four-wrestler battle royal with Shadows
+on, about a third of the passes missed. With the patch, about one in 750 does, and the usual
+pass has a third of a frame to spare. The tag match looks much the same: 24% of its passes
+missed before, and about one in 1,100 now.
+
 **This is a test release (0.9).** I'm not familiar with this game, so I'm less likely to catch a
 nuanced problem the patch might have created. If you've experienced the slowdowns, I'd like to
 hear whether they're fixed for you and whether anything looks or plays differently than it
