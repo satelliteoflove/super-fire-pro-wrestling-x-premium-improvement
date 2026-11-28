@@ -914,6 +914,13 @@ macro ShHot(v, mirror, neg, o)
       SBC.w $2601+<o>,X
     endif
 Sh<v>_<o>_r:
+    if <mirror> == 0 && <neg> == 0
+      ADC !ShOff8             ; right edge.  (This variant, the usual one, keeps the carry clear
+      BCC +                   ; from line to line and so has no CLC of its own.)
+      LDA #$FF                ; past the right side: stop at it
+      CLC
++
+    else
       CLC
       ADC !ShOff8             ; right edge
     if <neg>
@@ -923,6 +930,7 @@ Sh<v>_<o>_r:
       LDA #$FF                ; past the right side: stop at it
 +
     endif
+    endif
       STA.w <o>+1,Y
     if <mirror>
       LDA #$00
@@ -931,7 +939,9 @@ Sh<v>_<o>_r:
     else
       LDA.w $2601+<o>,X
     endif
+    if <mirror> != 0 || <neg> != 0
       CLC
+    endif
       ADC !ShOff8             ; left edge
     if <neg>
       BCS +
@@ -955,6 +965,7 @@ Sh<v>_<o>_z:                  ; first byte 0: the mark of a line without shadow,
       SBC.w $2601+<o>,X
     else
       LDA #$00
+      CLC
     endif
       JMP Sh<v>_<o>_r
 ?blank:
@@ -962,12 +973,14 @@ Sh<v>_<o>_z:                  ; first byte 0: the mark of a line without shadow,
       STA.w <o>,Y
       LDA !ShBlank+1
       STA.w <o>+1,Y
+      CLC
       JMP Sh<v>_<o>_end
 Sh<v>_<o>_none:
       LDA #$01
       STA.w <o>,Y
       LDA #$00
       STA.w <o>+1,Y
+      CLC
       JMP Sh<v>_<o>_end
 endmacro
 
@@ -986,6 +999,7 @@ macro ShadowLoop(v, mirror, neg)
       SBC #$0008
       TAY
       SEP #$20
+      CLC
       %ShHot(<v>, <mirror>, <neg>, 6)
       %ShHot(<v>, <mirror>, <neg>, 4)
       JMP ?on
