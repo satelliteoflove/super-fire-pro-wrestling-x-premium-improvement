@@ -19,10 +19,13 @@ VB = 357366.0
 # ---------------------------------------------------------------- profile, by part of the game
 GROUPS = [
     ('idle', 'Waiting for vblank', [(0x828000, 0x828023), (0x80D1C3, 0x80D1D9)]),
-    ('draw', 'Building the sprite table', [(0xC10BF5, 0xC143DD)]),
-    ('shadow', "Building the shadows' window tables", [(0xC569CD, 0xC56BFF)]),
+    # $85:C1AD is called at the end of a pass, but $80:D794 puts the rest of it off until the
+    # vblank handler: the shadows' window registers ($C5:6BAA) and the wrestlers' new tiles ($C1:38F3)
+    ('nmi', 'Vblank handler (uploads to video memory, sound, pads)', [(0x80D1FE, 0x80DCFB), (0x800000, 0x807FFF), (0x80F200, 0x80F4FF),
+                                                                       (0xC138F3, 0xC143DD), (0x85C1AD, 0x85C1BC), (0xC56BAA, 0xC56BFF)]),
+    ('draw', 'Building the sprite table', [(0xC10BF5, 0xC138F2)]),
+    ('shadow', "Building the shadows' window tables", [(0xC569CD, 0xC56BA9)]),
     ('pack', "Packing the sprite table's size bits", [(0x80DCFC, 0x80DD5D)]),
-    ('nmi', 'Vblank handler (uploads to video memory, sound, pads)', [(0x80D1FE, 0x80DCFB), (0x800000, 0x807FFF), (0x80F200, 0x80F4FF)]),
 ]
 
 
@@ -36,6 +39,13 @@ def profile(path):
             if any(lo <= ad <= hi for lo, hi in rs): g[k] += t; break
         else: g['logic'] += t
     return {k: v / tot for k, v in g.items()}, tot / VB
+
+
+def shot(path, alt):
+    """A screenshot, inlined; drawn at twice its size with hard pixels."""
+    import base64
+    if not os.path.exists(path): return ''
+    return '<img src="data:image/png;base64,%s" alt="%s" width="512" height="448">' % (base64.b64encode(open(path, 'rb').read()).decode(), alt)
 
 
 def pct(v, d=0): return ('%.' + str(d) + 'f%%') % (v * 100)
@@ -54,14 +64,14 @@ def results_table():
             if k not in M: continue
             r = M[k]
             note = ''
-            if s == 'auto': note = 'shadows drawn' if m == '1v1' else 'the game turns shadows off'
-            rows.append('<tr><td>%s</td><td>%s%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td>'
+            if s == 'auto': note = 'drawn' if m == '1v1' else 'not drawn'
+            rows.append('<tr><td class="nw"><b>%s</b></td><td class="nw">%s%s</td><td class="n nw">%.1f min</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td>'
                         '<td class="n">%s</td><td class="n">%.2f</td><td class="n">%.2f</td><td class="n">%.2f</td></tr>' % (
-                            LABEL[m], SH[s][8:].capitalize(), ' <span class="dim">(%s)</span>' % note if note else '',
-                            pct(r['speed'], 1), fps(r['speed']), pct(r['late'], 1), pct(r['worst1']), pct(r['worst10']),
+                            LABEL[m].split(' (')[0] if s == 'on' else '', SH[s][8:].capitalize(), ' <span class="dim">(%s)</span>' % note if note else '', r['minutes'],
+                            pct(r['speed'], 1), fps(r['speed']), pct(r['late'], 1), pct(r['worst60']), pct(r['worst10']), pct(r['worst1']),
                             r['load']['mean'], r['load']['p99'], r['load']['max']))
-    return ('<table><thead><tr><th>Match</th><th>Shadows setting</th><th class="n">Average speed</th><th class="n">Frames a second</th>'
-            '<th class="n">Passes that ran long</th><th class="n">Slowest second</th><th class="n">Slowest 10 seconds</th>'
+    return ('<table><thead><tr><th>Match</th><th>Shadows</th><th class="n">Match length</th><th class="n">Average speed</th><th class="n">Frames a second</th>'
+            '<th class="n">Passes that ran long</th><th class="n">Slowest minute</th><th class="n">Slowest 10 seconds</th><th class="n">Slowest second</th>'
             '<th class="n">Load, mean</th><th class="n">Load, 99th pct.</th><th class="n">Load, highest</th></tr></thead><tbody>'
             + ''.join(rows) + '</tbody></table>')
 
@@ -70,10 +80,11 @@ def whatif_table():
     keys = [k for k in ('br_on', 'tag_on', 'br_auto', 'tag_auto') if k in M]
     head = ''.join('<th class="n">%s,<br>%s</th>' % (LABEL[k.split('_')[0]].split(' (')[0], SH[k.split('_')[1]].lower()) for k in keys)
     rows = ['<tr><td>As it is now</td>' + ''.join('<td class="n">%s</td>' % pct(M[k]['speed']) for k in keys) + '</tr>']
+    def cell(w):
+        v = w['speed']
+        return '<td class="n">%s</td>' % ('100%' if w['late'] == 0 else pct(v, 1))
     for i, w in enumerate(M[keys[0]]['whatif']):
-        rows.append('<tr><td>%s</td>%s</tr>' % (w['name'], ''.join(
-            '<td class="n">%s <span class="dim">(%s long)</span></td>' % (pct(M[k]['whatif'][i]['speed'], 1 if M[k]['whatif'][i]['speed'] > .995 and M[k]['whatif'][i]['late'] > 0 else 0),
-                                                                           pct(M[k]['whatif'][i]['late'], 1)) for k in keys)))
+        rows.append('<tr><td>%s</td>%s</tr>' % (w['name'], ''.join(cell(M[k]['whatif'][i]) for k in keys)))
     return '<table><thead><tr><th>If&hellip;</th>%s</tr></thead><tbody>%s</tbody></table>' % (head, ''.join(rows))
 
 
@@ -136,8 +147,8 @@ code{font:13px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:va
 @media (max-width:700px){.tiles{grid-template-columns:repeat(2,1fr)}}
 table{border-collapse:collapse;width:100%;font-size:13.5px;margin:6px 0 4px}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--grid);vertical-align:top}
-th{font-weight:600;color:var(--ink2);font-size:12.5px;line-height:1.3;vertical-align:bottom}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+th{font-weight:600;color:var(--ink2);font-size:12.5px;line-height:1.3;vertical-align:bottom} tbody th{vertical-align:top;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums} .nw{white-space:nowrap}
 .scroll{overflow-x:auto}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--ink2);margin:0 0 10px}
 .key{display:inline-flex;align-items:center;gap:6px}.sw{display:inline-block;width:12px;height:12px;border-radius:3px}
@@ -147,13 +158,15 @@ svg{display:block;overflow:visible}
 svg .t1{fill:var(--ink)} svg .t2{fill:var(--ink2)} svg .grid{stroke:var(--grid);stroke-width:1} svg .axis{stroke:var(--axis);stroke-width:1}
 svg .rule{stroke:var(--ink2);stroke-width:1}
 svg .f1{fill:var(--s1)} svg .f2{fill:var(--s2)} svg .f3{fill:var(--s3)} svg .f4{fill:var(--s4)} svg .f5{fill:var(--s5)}
-svg .ring{stroke:var(--surface);stroke-width:2}
+svg .ring{stroke:var(--surface);stroke-width:2} svg .halo{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
 svg polyline{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round} svg .l1{stroke:var(--s1)} svg .l2{stroke:var(--s2)} svg .l3{stroke:var(--s3)}
 details{margin:10px 0 0;font-size:13px} summary{cursor:pointer;color:var(--ink2)}
 .note{background:var(--note);border-left:3px solid var(--noteb);padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0;font-size:15px}
 ul,ol{margin:0 0 14px;padding-left:22px} li{margin-bottom:6px}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12.5px;line-height:1.35;padding:7px 10px;border-radius:6px;max-width:300px;display:none;z-index:9}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media (max-width:700px){.two{grid-template-columns:1fr}}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:26px 0 8px}.shots figure{margin:0}.shots img{width:100%;height:auto;image-rendering:pixelated;border-radius:8px;display:block}
+figcaption{font-size:13px;color:var(--ink2);margin-top:6px;line-height:1.4}@media (max-width:700px){.shots{grid-template-columns:1fr}}
 .opt{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px}.opt h3{margin-top:0}
 '''
 
@@ -184,11 +197,21 @@ def main():
         ('Singles', 'shadows drawn', s1['bins']), ('Tag', 'no shadows (auto)', ta['bins']),
         ('Battle royal', 'no shadows (auto)', ba['bins']), ('Battle royal', 'shadows on', bo['bins'])])
     tl = charts.timeline([('2', 'Battle royal, shadows on', bo['timeline']), ('1', 'Battle royal, shadows auto', ba['timeline']),
-                          ('3', 'Singles', s1['timeline'])])
+                          ('3', 'Tag, shadows on', to['timeline'])],
+                         )
     stk = charts.stacked(comp_rows(), PARTS)
     wi = {w['name']: w for w in bo['whatif']}
     others = list(X['ai'].values()) + list(X['ring'].values())
-    draw_share = bo['comp']['draw'] / (sum(bo['comp'][k] for k, _, _ in PARTS) - bo['comp']['nmi'])
+    by = lambda m, n: next(b['late'] for b in m['by_sprites'] if b['sprites'] == n)
+    late_para = ''
+    for k, lab in (('br_on', 'the shadows-on battle royal'), ('br_auto', 'the battle royal without shadows')):
+        c = M[k].get('comp_late')
+        if c:
+            late_para += ('<p>In the passes that ran long in %s, the sprite table took %.2f of a frame (%.0f sprites), game logic %.2f, %sthe packing %.2f '
+                          'and the vblank handler %.2f, for %.2f in all.</p>' % (lab, c['draw'], c['sprites'], c['logic'],
+                          'the shadows %.2f, ' % c['shadow'] if c['shadow'] > .001 else '', c['pack'], c['nmi'],
+                          c['draw'] + c['logic'] + c['shadow'] + c['pack'] + c['nmi']))
+    if late_para: late_para = '<p>The averages include the easy stretches. The passes that matter are the ones that go over:</p>' + late_para
 
     html = f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -199,14 +222,19 @@ def main():
 <p class="sub">Investigation notes, November 27, 2026. Nothing in the game has been changed yet; this is the measuring that comes before.</p>
 
 <p class="lead">The slowdown is real, and it has one main trigger: the <b>Shadows</b> setting on the game's Option screen. With shadows on and four
-wrestlers in the match, the game runs at about {pct(bo['speed'])} of its proper speed, and for long stretches at exactly half. With the default
-setting it runs at {pct(ba['speed'])} with short stutters. It looks fixable without an SA-1.</p>
+wrestlers in the match, the game runs at about {pct(bo['speed'])} of its proper speed over a whole match, and drops to half speed for stretches when all four are fighting
+close together (its slowest minute ran at {pct(bo['worst60'])}). With the default setting it runs at {pct(ba['speed'])} with short stutters. It looks fixable without an SA-1.</p>
 
 <div class="tiles">
-<div class="tile"><div class="v">{pct(bo['speed'])}</div><div class="l">average speed, four-man battle royal with Shadows on ({fps(bo['speed'])} frames a second)</div></div>
-<div class="tile"><div class="v">{pct(ba['speed'])}</div><div class="l">the same match with Shadows on Auto, the default; its slowest second ran at {pct(ba['worst1'])}</div></div>
-<div class="tile"><div class="v">100%</div><div class="l">singles matches: not one dropped frame in ten minutes</div></div>
-<div class="tile"><div class="v">{pct(draw_share)}</div><div class="l">of a four-man frame's work is one routine, the one that builds the sprite table</div></div>
+<div class="tile"><div class="v">{pct(bo['speed'])}</div><div class="l">four-man battle royal with Shadows on, average over the match ({fps(bo['speed'])} frames a second). Slowest minute: {pct(bo['worst60'])}</div></div>
+<div class="tile"><div class="v">{pct(to['speed'])}</div><div class="l">tag match with Shadows on. Slowest minute: {pct(to['worst60'])}</div></div>
+<div class="tile"><div class="v">{pct(ba['speed'])}</div><div class="l">battle royal with Shadows on Auto, the default. Slowest second: {pct(ba['worst1'])}</div></div>
+<div class="tile"><div class="v">100%</div><div class="l">singles: not one dropped frame in a whole match, shadows and all</div></div>
+</div>
+
+<div class="shots">
+<figure>{shot('docs/data/shadows-on.png', 'A four-man battle royal with shadows under the wrestlers')}<figcaption>Shadows on: black shadows under the wrestlers, and the match in slow motion.</figcaption></figure>
+<figure>{shot('docs/data/shadows-auto.png', 'The same kind of match without shadows')}<figcaption>Shadows on Auto: with four wrestlers the game leaves the shadows out.</figcaption></figure>
 </div>
 
 <h2>What was found, in short</h2>
@@ -220,16 +248,16 @@ workaround. Someone who sets Shadows to "On" gets the slowdown SCD described. On
 <li><b>AI level and ring don't matter much.</b> Battle royals at AI levels 1, 4 and 8 and in five different rings all ran between {pct(min(others))} and
 {pct(max(others))} with shadows on Auto. None of them comes near what the Shadows setting does.</li>
 <li><b>The Japanese ROM and the translation perform the same,</b> and so do Mesen, bsnes and Snes9x, within a couple of percent.</li>
-<li><b>Most of the time goes to drawing, not to wrestling logic.</b> Building the list of sprites for the wrestlers takes {ba['comp']['draw']:.2f} of a frame in a
-four-man match, more than everything the game does to decide what happens. Shadows add {bo['comp']['shadow']:.2f}. Both routines are written in a
-way that leaves a lot of room.</li>
+<li><b>Most of the time goes to drawing, not to wrestling logic.</b> Building the list of sprites for the wrestlers takes {ba['comp']['draw']:.2f} of a frame on
+average in a four-man match, against {ba['comp']['logic']:.2f} for everything the game does to decide what happens. Shadows add {bo['comp']['shadow']:.2f}. Both
+routines are written in a way that leaves a lot of room.</li>
 <li><b>The translation is not in the way.</b> It changes text and font data in three banks and no code that runs during a match. A speed patch
 would touch other parts of the ROM.</li>
 </ul>
 
 <div class="note"><b>Recommendation.</b> Don't start with the SA-1. Rewrite the three hot routines for the console's own CPU, measure again, and
-only then decide whether a chip is still needed. The estimate further down says that making the sprite routine about twice as fast and the two
-smaller ones twice as fast takes the shadows-on battle royal from {pct(bo['speed'])} to about {pct(wi['Sprite table twice as fast, shadows and packing twice as fast']['speed'])}. That would be a patch that runs on a real
+only then decide whether a chip is still needed. The estimate further down says that making the sprite routine and the two
+smaller ones twice as fast takes the shadows-on battle royal from {pct(bo['speed'])} to full speed, and that even a sprite routine only 30% faster takes it to {pct(wi['Sprite table built 30% faster']['speed'])}. That would be a patch that runs on a real
 console and on any flash cart or emulator, and it would apply over the Japanese ROM or the translated one.</div>
 
 <h2>The game and the two ROMs</h2>
@@ -261,24 +289,30 @@ runs at full speed. Over 1.0 that pass takes two frames.</p>
 <p>Every match here was played by the computer on all sides, so no one's playing decides the result. The matches are typed in from the title
 screen by a script, the same way each time, and run for ten minutes of real time (36,000 vertical blanks) in Mesen 2, which counts the console's
 clock exactly. For every pass of the game's loop the script records how long it worked and whether it fit in a frame.</p>
-<p>The wrestlers were the first few on the New Japan roster (Fujinami, Chosyu, Muto and Chono), in the HWA ring, at AI level 1, three-count rules,
-15 minutes, unless a line says otherwise. A battle royal ends before the ten minutes are up, and the last part of the run is the lighter
-scenes after it, which is why the averages flatter the match a little. The slowest-second and slowest-ten-seconds columns are the ones
-that say how bad it gets.</p>
+<p>The wrestlers were the first few on the New Japan roster, in the HWA ring, at AI level 1, three-count rules,
+15 minutes, unless a line says otherwise.</p>
+<p>Only the match itself is counted, from the wrestlers' entrance to the last bell, not the results screen after it. Some matches ended before
+the ten minutes were up; "Match length" says how much was measured. A different Shadows setting also means a different match, since a few
+frames' difference in the menus changes the game's random numbers.</p>
+<p>Averages are over the whole match, and a match isn't equally heavy all the way through. The load follows the number of sprites on screen,
+which is highest early on, when everyone is on his feet and close together. In the shadows-on battle royal, passes with 50 to 54 sprites in the table
+ran long {pct(by(bo, 50))} of the time, and passes with 65 or more ran long more than half the time. So read the slowest-minute and slowest-ten-seconds columns
+as what a busy stretch of a match feels like.</p>
 
 <div class="card"><h3>Game speed by match type and Shadows setting</h3>
-<p class="cap">Percent of full speed over a ten-minute run. Hover for details.</p>
-{charts.legend([('f1', 'Average over the run'), ('f2', 'Slowest single second', 'dot')])}
+<p class="cap">Percent of full speed over a whole match. Hover for details.</p>
+{charts.legend([('f1', 'Average over the match'), ('f2', 'Slowest single second', 'dot')])}
 {charts.speed_bars(speed_rows)}
 </div>
 
 <div class="scroll">{results_table()}</div>
-<p class="dim" style="font-size:13px">"Passes that ran long" is the share of passes that needed more than one frame. Load is in frames: 1.00 is all of a frame's time.</p>
+<p class="dim" style="font-size:13px">"Passes that ran long" is the share of passes that needed more than one frame. Load is in frames: 1.00 is all of a frame's time.
+Match length is in real minutes; a slowed-down match shows less on its own clock.</p>
 
-<div class="card"><h3>Speed through the run</h3>
-<p class="cap">Each point is ten seconds of play. With shadows on, the battle royal sits near half speed while all four are fighting and
-recovers as wrestlers are eliminated.</p>
-{charts.legend([('l2', 'Battle royal, shadows on', 'line'), ('l1', 'Battle royal, shadows auto', 'line'), ('l3', 'Singles', 'line')])}
+<div class="card"><h3>Speed through the match</h3>
+<p class="cap">Each point is ten seconds of the match. With shadows on, the battle royal starts out at little more than half speed. It picks up
+as the match goes on and fewer sprites are on screen at once ({bo['sprites_timeline'][1]:.0f} on average in its first minute, {bo['sprites_timeline'][-1]:.0f} at the end).</p>
+{charts.legend([('l2', 'Battle royal, shadows on', 'line'), ('l1', 'Battle royal, shadows auto', 'line'), ('l3', 'Tag, shadows on', 'line')])}
 {tl}
 </div>
 
@@ -296,10 +330,11 @@ spill over it. Turning shadows on moves the whole hump to the right by about a t
 <tr><td>Ring (battle royal, AI level 8, shadows auto)</td><td>HWA {pct(X['ring']['HWA'], 1)}, New Japan {pct(X['ring']['New Japan'], 1)}, FMW+IWA {pct(X['ring']['FMW+IWA'], 1)},
 Michinoku {pct(X['ring']['Michinoku'], 1)}, Heisei {pct(X['ring']['Heisei'], 1)}.</td></tr>
 <tr><td>Japanese ROM against the translation</td><td>Over the same 20 seconds of a battle royal: {X['rom']['jp']} and {X['rom']['en']} frames a second.</td></tr>
-<tr><td>Emulator (ten minutes, shadows auto)</td><td>Battle royal: Mesen 2 {pct(X['emu']['mesen_br'], 1)}, bsnes {pct(X['emu']['bsnes_br'], 1)}, Snes9x {pct(X['emu']['snes9x_br'], 1)}.
+<tr><td>Emulator (shadows auto)</td><td>Battle royal: Mesen 2 {pct(X['emu']['mesen_br'], 1)}, bsnes {pct(X['emu']['bsnes_br'], 1)}, Snes9x {pct(X['emu']['snes9x_br'], 1)}.
 Tag: {pct(X['emu']['mesen_tag'], 1)}, {pct(X['emu']['bsnes_tag'], 1)}, {pct(X['emu']['snes9x_tag'], 1)}. (A match doesn't play out the same way in two emulators, because the game stirs its random numbers while it waits for
 vblank, so these are three different matches of the same kind.)</td></tr>
 </tbody></table></div>
+<p class="dim" style="font-size:13px">These were separate runs from the ones in the table above, so the battle royal and tag figures differ from it by a point or so.</p>
 
 <h3>Not measured yet</h3>
 <ul>
@@ -311,19 +346,23 @@ vblank, so these are three different matches of the same kind.)</td></tr>
 
 <h2>Where the time goes</h2>
 <div class="card"><h3>An average pass, by what it is spent on</h3>
-<p class="cap">Shares of one frame's time, averaged over each ten-minute run. What is left before 1.0 is spent waiting.</p>
+<p class="cap">Shares of one frame's time, averaged over each match. What is left before 1.0 is spent waiting.</p>
 {charts.legend([(c, n) for _, c, n in PARTS])}
 {stk}
 <details><summary>The same as a table</summary><div class="scroll">{comp_table()}</div></details>
 </div>
 
+{late_para}
 <p>And from an exact profile of a few seconds of the battle royal with all four fighting (every instruction timed), as shares of all CPU time:</p>
 <div class="scroll">{profile_table()}</div>
+<p>The shadows-on column looks odd at first, with nearly half the time spent waiting. That is the half-speed cliff: a pass that runs a little
+over one frame then sits idle until the end of the second one. The work itself is the same as in the other column, plus the shadows.</p>
 
 <h3>The sprite table (<code>$C1:0BF5</code>)</h3>
-<p>Each wrestler on screen is made of about 13 sprites, so a four-man match with the referee puts 65 to 75 in the table every pass. The routine
+<p>Each wrestler on screen is made of about 13 sprites, so a four-man match with the referee puts 55 to 75 in the table every pass. The routine
 goes through the figures (<code>$C1:1830</code>) and for each one walks a list in ROM: two bytes of position and two of tile and flags for every
-sprite. It costs about 2,400 master clocks per sprite, which is roughly 90 instructions. A plain version of this job is closer to 30. Where the rest goes:</p>
+sprite. It costs about 2,400 master clocks per sprite, which is close to 90 instructions. A tighter version of the same job should manage with about half
+of that. Where the time goes:</p>
 <ul>
 <li>Whether the figure is mirrored, and which way up, is tested again for every sprite, though it is the same for the whole figure.</li>
 <li>The position in the table is loaded from memory and stored back for every sprite.</li>
@@ -371,7 +410,7 @@ out the way the sprite table does. It has not been looked at closely.</p>
 its engine from them. The ROM would have to be laid out again (probably grown to 6 MB), and the save RAM moved.</li>
 <li>The SA-1 can't see the console's work RAM, where the wrestlers' records and the sprite table live. Either that memory moves (thousands of patched
 addresses) or it is copied back and forth every pass.</li>
-<li>Moving only the sprite routine to the chip gains little over option A, because the routine can be made about as much faster where it is.</li>
+<li>Moving only the sprite routine to the chip probably gains little over option A, because most of what the routine costs is waste that can be removed where it is.</li>
 <li>Its advantage would be the game logic as well, which means the larger kind of port.</li>
 <li>Needs SA-1 support wherever it is played.</li>
 </ul></div>
@@ -381,7 +420,7 @@ addresses) or it is copied back and forth every pass.</li>
 <p>Each pass's recorded time is split into its parts, the parts are scaled, and the passes that would then run long are counted. This is an
 estimate from the recorded frames, not a measurement of a patched game.</p>
 <div class="scroll">{whatif_table()}</div>
-<p class="dim" style="font-size:13px">Each cell: the speed the run would average, and the share of its passes that would still take two frames.</p>
+<p class="dim" style="font-size:13px">Each cell is the speed the match would average. 100% means not one pass of the recorded match would run long; 100.0% means a handful still would.</p>
 <p>The last line is roughly what a full SA-1 port could do. The lines above it get most of the way there. What stands between option A and full
 speed is the vblank handler's worst frames, which neither option helps with, and those are few.</p>
 

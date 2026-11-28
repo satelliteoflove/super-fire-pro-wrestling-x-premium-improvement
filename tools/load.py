@@ -52,7 +52,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('csv'); ap.add_argument('--window', type=int, default=600)
     ap.add_argument('--hist', action='store_true'); ap.add_argument('--whatif', action='append', default=[])
     a = ap.parse_args()
-    rows = [r for r in load(a.csv) if r['vblanks'] <= 3]      # leave out loading between scenes
+    rows = [r for r in load(a.csv) if r['vblanks'] <= 3 and r['work'] < 3 * VB]      # leave out loading between scenes
     s = summary(rows)
     if a.whatif:
         n, vb, late = whatif(rows, {})
