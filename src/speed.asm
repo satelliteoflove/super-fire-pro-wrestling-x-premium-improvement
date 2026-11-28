@@ -807,30 +807,36 @@ org $C1E4D6
 ; wrestler's position to each edge as a 16-bit number and tests the result for the screen's
 ; edges.  Here the position is known to be 0..255 (neg = 0) or -255..-1 (neg = 1) before the
 ; loop starts, so both edges are done as bytes and the carry says which side of an edge they fell.
-macro ShadowLoop(mirror, neg)
-?next:
-      DEX
-      DEX
-      LDA $2600,X
-      CMP #$0100
-      BEQ ?blank
+; One line: the shape's two edges (a byte each; a word of $0100 marks a line with no shadow)
+; plus the wrestler's place, clipped to the screen, into the table.  8-bit A; X and Y point 16
+; bytes below where the last group of lines left them.  v: a name for the variant's labels,
+; o: the line's offset in the group.  The rarer cases are in ShCold, placed within reach.
+macro ShHot(v, mirror, neg, o)
+      LDA.w $2600+<o>,X
+      BEQ Sh<v>_<o>_z
     if <mirror>
-      LDA #$0100
+      LDA #$00
       SEC
-      SBC $2600,X
-      XBA
+      SBC.w $2601+<o>,X
     endif
-      SEP #$20
+Sh<v>_<o>_r:
       CLC
       ADC !ShOff8             ; right edge
     if <neg>
-      BCC ?none               ; left of the screen: no shadow on this line
+      BCC Sh<v>_<o>_none      ; left of the screen: no shadow on this line
     else
       BCC +
       LDA #$FF                ; past the right side: stop at it
 +
     endif
-      XBA
+      STA.w <o>+1,Y
+    if <mirror>
+      LDA #$00
+      SEC
+      SBC.w $2600+<o>,X
+    else
+      LDA.w $2601+<o>,X
+    endif
       CLC
       ADC !ShOff8             ; left edge
     if <neg>
@@ -838,22 +844,70 @@ macro ShadowLoop(mirror, neg)
       LDA #$00                ; left of the screen: start at the side
 +
     else
-      BCS ?none               ; past the right side: no shadow on this line
+      BCS Sh<v>_<o>_none      ; past the right side: no shadow on this line
     endif
-      REP #$20
-?put: STA $0000,Y
-      DEY
-      DEY
-      CPY !ShTable
-      BCS ?next
-      RTS
+      STA.w <o>,Y
+Sh<v>_<o>_end:
+endmacro
+
+macro ShCold(v, mirror, neg, o)
+Sh<v>_<o>_z:                  ; first byte 0: the mark of a line without shadow, if the second is 1
+      LDA.w $2601+<o>,X
+      CMP #$01
+      BEQ ?blank
+    if <mirror>
+      LDA #$01                ; (mirrored, the edges are $0100 less the word, bytes swapped)
+      SEC
+      SBC.w $2601+<o>,X
+    else
+      LDA #$00
+    endif
+      JMP Sh<v>_<o>_r
 ?blank:
       LDA !ShBlank
-      BRA ?put
-?none:
+      STA.w <o>,Y
+      LDA !ShBlank+1
+      STA.w <o>+1,Y
+      JMP Sh<v>_<o>_end
+Sh<v>_<o>_none:
+      LDA #$01
+      STA.w <o>,Y
+      LDA #$00
+      STA.w <o>+1,Y
+      JMP Sh<v>_<o>_end
+endmacro
+
+; The 32 lines of a shape, last line first, four to a turn of the loop.
+; In: X = just past the shape's last line, Y = the table's last entry, 16-bit A.
+macro ShadowLoop(v, mirror, neg)
+      INY
+      INY
+?next:
+      TXA
+      SEC
+      SBC #$0008
+      TAX
+      TYA
+      SEC
+      SBC #$0008
+      TAY
+      SEP #$20
+      %ShHot(<v>, <mirror>, <neg>, 6)
+      %ShHot(<v>, <mirror>, <neg>, 4)
+      JMP ?on
+      %ShCold(<v>, <mirror>, <neg>, 6)
+      %ShCold(<v>, <mirror>, <neg>, 4)
+      %ShCold(<v>, <mirror>, <neg>, 2)
+      %ShCold(<v>, <mirror>, <neg>, 0)
+?on:
+      %ShHot(<v>, <mirror>, <neg>, 2)
+      %ShHot(<v>, <mirror>, <neg>, 0)
       REP #$20
-      LDA #$0001
-      BRA ?put
+      CPY !ShTable
+      BEQ ?done
+      JMP ?next
+?done:
+      RTS
 endmacro
 
 ; Fill a wrestler's shadow table.  In: X = wrestler record, !ShOff, !ShTable, $81 set as the
@@ -941,9 +995,9 @@ ShadowFill:
       STA !ShOff8
       BIT !ShFlip
       BVS +
-      JSR .plain
+      JSR ShLoopP
       BRA .ok
-+     JSR .mirror
++     JSR ShLoopM
       BRA .ok
 .neg:
       STA !ShOff8
@@ -951,20 +1005,20 @@ ShadowFill:
       STA !ShBlank
       BIT !ShFlip
       BVS +
-      JSR .plainNeg
+      JSR ShLoopPN
       BRA .ok
-+     JSR .mirrorNeg
++     JSR ShLoopMN
 .ok:  PLB
       CLC
       RTS
-.plain:
-      %ShadowLoop(0, 0)
-.mirror:
-      %ShadowLoop(1, 0)
-.plainNeg:
-      %ShadowLoop(0, 1)
-.mirrorNeg:
-      %ShadowLoop(1, 1)
+ShLoopP:
+      %ShadowLoop(P, 0, 0)
+ShLoopM:
+      %ShadowLoop(M, 1, 0)
+ShLoopPN:
+      %ShadowLoop(PN, 0, 1)
+ShLoopMN:
+      %ShadowLoop(MN, 1, 1)
 
 FastShadow:
       JSR ShadowFill
