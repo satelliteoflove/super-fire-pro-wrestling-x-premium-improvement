@@ -1,10 +1,10 @@
 {
  "phase": "2. Rewriting the hot routines",
- "doing": "Test release 0.9 published on GitHub; waiting for testers' reports",
+ "doing": "On hold: waiting for reports from testers of the 0.9 release",
  "next": [
-  "Forum post (Chris), then 1.0 on RHDN after feedback"
+  "Look into what testers report, then 1.0 on RHDN with a news post"
  ],
- "updated": "2026-11-28T11:52:29-0500",
+ "updated": "2026-11-28T12:28:23-0500",
  "done": [
   {
    "ts": "2026-11-28T00:17:19-0500",
