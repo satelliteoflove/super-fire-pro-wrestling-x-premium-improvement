@@ -90,6 +90,7 @@ def main():
         if set(rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + n]) - {0x00, 0xFF}: sys.exit('ROM has something at $%06X where the patch puts its code' % ad)
     open(os.path.join(ROOT, 'build', 'layerorder.asm'), 'w').write(layer_order(rom))
     open(os.path.join(ROOT, 'build', 'boxes.asm'), 'w').write(boxes.asm(rom, os.path.join(ROOT, 'build', 'boxes.json')))
+    if max(rom[boxes.POSES + 4 * p + 3] for p in range(len(boxes.exact(rom)))) > 16: sys.exit('a pose has more than 16 sprites: the upload list code is written for 16')
     shutil.copyfile(a.rom, out)
     sym = os.path.splitext(out)[0] + '.sym'
     r = subprocess.run(['asar', '-DTEST=%d' % (1 if a.test else 0), '--symbols=wla', '--symbols-path=' + sym + '.wla',

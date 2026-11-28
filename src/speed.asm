@@ -1450,14 +1450,111 @@ macro UploadRoutine(d, count)
       CMP #$0021
       BCS ?ret
       TAX
-      LDY !Upload+<d>
+      LDA !Upload+<d>
+      TCS
       LDA #$0000
       JMP (ZeroTab,X)
 ?ret: JMP (!P30)
 endmacro
 
+; The same for the first figure, which is nearly always the one with new tiles: the loop
+; written out for each of the 16 slots, last slot first, with the list's base in S throughout.
+; A slot's entry is used to hold its tile word until its addresses are worked out.
+macro UpSlot(i, d)
+UpSlot<i>:
+      LDY.w #<i>*2
+      CPY !OldCount2
+      BCS ?new
+      LDA [!Tiles+<d>],Y
+      STA.b slotup(<i>),S
+      EOR [!OldTiles],Y
+      AND #$0FFF
+      BNE ?send
+      LDA.b slotup(<i>),S
+      AND #$0F00
+      CMP #$0700
+      BEQ ?send
+      TDC                     ; in video memory already
+      STA.b slotup(<i>),S
+      STA.b slotup(<i>)+1,S
+      STA.b slotup(<i>)+$18,S
+      STA.b slotup(<i>)+$19,S
+      BRA ?end
+?new: LDA [!Tiles+<d>],Y
+      STA.b slotup(<i>),S
+?send:
+      LDA.b slotup(<i>)+1,S
+      AND #$000F
+      ASL A
+      ADC !UpBase+<d>
+      TAX
+      LDA $00,X
+      STA $82
+      LDA.b slotup(<i>),S
+      AND #$00FF
+      ASL A
+      TAX
+      LDA !GfxOffs,X
+      ADC $81
+      STA.b slotup(<i>),S
+      ORA #$0200
+      STA.b slotup(<i>)+$18,S
+      SEP #$20
+      TDC
+      ADC $83
+      STA.b slotup(<i>)+2,S
+      STA.b slotup(<i>)+$1A,S
+      REP #$20
+?end:
+endmacro
+
+macro UploadUnrolled(d, count)
+      STZ !OldCount2
+      LDA.w !C_ubc,Y
+      BMI ?new                ; listed, but never sent
+      STA !OldTiles+2
+      XBA
+      AND #$00FF
+      STA !OldCount2
+      LDA.w !C_utiles,Y
+      STA !OldTiles
+?new: LDA !Tiles+<d>
+      STA.w !C_utiles,Y
+      LDA <count>
+      CMP #$0021
+      BCC ?fits
+      LDA #$0020              ; (no pose has more than 16 sprites: tools/build.py makes sure)
+?fits:
+      TAX
+      SEP #$20
+      ORA #$80
+      STA.w !C_ubc+1,Y
+      LDA !Tiles+2+<d>
+      STA.w !C_ubc,Y
+      REP #$20
+      LDA !Upload+<d>
+      TCS
+      JMP (UpSlotTab,X)
+    !i = 15
+    while !i >= 0
+      %UpSlot(!i, <d>)
+      !i #= !i-1
+    endwhile
+UpSlotNone:
+      LDA <count>             ; the slots this pose has no sprite for, as in the loop above
+      CMP #$0021
+      BCS ?ret
+      TAX
+      LDA #$0000
+      JMP (ZeroTab,X)
+?ret: JMP (!P30)
+UpSlotTab:
+      dw UpSlotNone, UpSlot0, UpSlot1, UpSlot2, UpSlot3, UpSlot4, UpSlot5, UpSlot6, UpSlot7
+      dw UpSlot8, UpSlot9, UpSlot10, UpSlot11, UpSlot12, UpSlot13, UpSlot14, UpSlot15
+endmacro
+
 UploadA:
-      %UploadRoutine(0, !Count2)
+      %UploadUnrolled(0, !Count2)
 UploadB:
       %UploadRoutine(!B, !CountB2)
 
@@ -1734,10 +1831,10 @@ BasesHook:
 
 macro ZeroSlot(i)
 Zero<i>:
-      STA.w slotup(<i>),Y
-      STA.w slotup(<i>)+1,Y
-      STA.w slotup(<i>)+$18,Y
-      STA.w slotup(<i>)+$19,Y
+      STA.b slotup(<i>),S
+      STA.b slotup(<i>)+1,S
+      STA.b slotup(<i>)+$18,S
+      STA.b slotup(<i>)+$19,S
 endmacro
     !i = 0
     while !i < 16
