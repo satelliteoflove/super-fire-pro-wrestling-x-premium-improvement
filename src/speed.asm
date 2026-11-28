@@ -98,6 +98,8 @@ endif
 !C_ubc    = !Cache+108        ; low byte: that list's bank.  High byte: twice its sprite count, with bit 7
                               ; set until the list has been sent; 0 = nothing known
 !DrawHist = !Cache+112        ; bit 0: the match's drawing code has run this pass; bit 1: and on the pass before
+!PlainA   = !Cache+116        ; not 0: every sprite of the figure is wholly on the screen and gets the figure's
+!PlainB   = !Cache+120        ; own priority (BoxCheck), so the short loop will do.  B: the second figure of a hold
 !OutMode  = !Cache+$100+112   ; the hold routine: 0 = in the ring, 1 = a hold outside it, 2 = one figure outside it
 !SaveP1   = !Cache+$100+116   ; what the two priority words held before a hold outside the ring
 !SaveP2   = !Cache+$100+120
@@ -603,13 +605,17 @@ FastSingle:
       %CachePutA()
       LDA #$0000
       STA.w !C_mode,Y
+      JSL BoxCheckA
       LDA !Upload
       BEQ +
       %Upload(UploadA)
 +     %FigConsts(0)
       LDX !OamPtr
       LDY #$0000
-      BIT !Flip
+      LDA.w !PlainA
+      BEQ +
+      JML PlainSingle
++     BIT !Flip
       BVC +
       JMP .mirrored
 +     %SpriteLoop(0, .done, .bail, 0, !Count2, 0, 0)
@@ -699,6 +705,8 @@ FastPair:
       LDA.w !Gen
       STA.w !C_gen,Y
       %KeyPut(!B)
+      JSL BoxCheckA
+      JSL BoxCheckB
       ; The tile upload lists, whole.  (The original adds to them sprite by sprite as it draws.)
       LDA !Upload
       BEQ +
@@ -747,7 +755,10 @@ FastPair:
       JMP .figB               ; all of its sprites are drawn
 +     %FigConsts(0)
       LDX !OamPtr
-      BIT !Flip
+      LDA.w !PlainA
+      BEQ +
+      JML PlainPairA
++     BIT !Flip
       BVC +
       JMP .mirA
 +     %SpriteLoop(0, .doneA, .bailA, 0, !Count2, 1, !SortA)
@@ -770,7 +781,10 @@ FastPair:
       JMP .nextL
 +     %FigConsts(!B)
       LDX !OamPtr
-      BIT !Flip+!B
+      LDA.w !PlainB
+      BEQ +
+      JML PlainPairB
++     BIT !Flip+!B
       BVC +
       JMP .mirB
 +     %SpriteLoop(0, .doneB, .bailB, !B, !CountB2, 1, !SortB)
@@ -1480,6 +1494,10 @@ FastSingleOut:
       %CachePutA()
       LDA #$0001
       STA.w !C_mode,Y
+      LDA #$FFFF              ; with the ropes' numbers like this the test always picks the
+      STA !RopeXR             ; priority word.  OutEnd puts them back.
+      STZ !RopeXL
+      JSL BoxCheckA
       LDA !Upload
       BEQ +
       %Upload(UploadA)
@@ -1487,9 +1505,6 @@ FastSingleOut:
       STA.w !SortA
       STZ.w !IdxA
       STZ !Layer
-      LDA #$FFFF              ; with the ropes' numbers like this the test always picks the
-      STA !RopeXR             ; priority word.  OutEnd puts them back.
-      STZ !RopeXL
       JMP FastPair_layer
 .hit:
       %CacheHit()
@@ -1943,6 +1958,276 @@ FastPack:
       JML !PackAfter
 endif
 
+; -----------------------------------------------------------------------------------------
+; The short way to draw a figure.  Most of the work per sprite above is finding out whether
+; it is on the screen and which side of the ropes' lines it is on.  For most figures that can
+; be settled once: tools/boxes.py gives every pose a box that holds all its sprites, and if
+; the box is wholly on the screen, and its corners are where the ropes' test gives the
+; figure's own priority, then so is every sprite in it.  (BoxCheck has the reasoning.)
+; Such a figure is drawn by the loops here, which only place the sprites.
+
+; In: the figure's variables as the setup left them, the ropes' numbers.  Sets !PlainA/B.
+; Keeps Y.  Called with JSL while S is still the stack.
+macro BoxCheck(d, flag)
+      PHY
+      LDA !UpBase+<d>
+      SEC
+      SBC #$00C6
+      TAX
+      LDA $B0,X               ; the pose
+      TAX
+      LDA.l BoxKind,X
+      AND #$00FF
+      ASL A
+      ASL A
+      ASL A
+      TAX
+      LDA.l BoxTab+4,X        ; top and bottom: sprites' y from 0 to 239
+      CLC
+      ADC !FigY+<d>
+      BMI ?no
+      TAY
+      LDA.l BoxTab+6,X
+      CLC
+      ADC !FigY+<d>
+      CMP #$00F0
+      BCS ?no
+      BIT !Flip+<d>           ; left and right: sprites' x from 0 to 255.  A sprite with offset
+      BVS ?mir                ; s is at x + s, or mirrored at x - s - 16; an 8x8 one 4 further
+      LDA.l BoxTab,X          ; (the box's far sides have that 4 in them)
+      CLC
+      ADC !FigX+<d>
+      BMI ?no
+      CLC
+      ADC #$0010
+      LSR A
+      STA !KX                 ; the ropes' test works on (x + 16) / 2: this is the least it can be
+      LDA.l BoxTab+2,X
+      CLC
+      ADC !FigX+<d>
+      CMP #$0100
+      BCS ?no
+      ADC #$0010
+      LSR A                   ; and the most
+      BRA ?ropes
+?no:  LDA #$0000
+      STA.w <flag>
+      PLY
+      RTL
+?mir: LDA !FigX+<d>
+      SEC
+      SBC.l BoxTab+2,X
+      SEC
+      SBC #$000C
+      BMI ?no
+      CLC
+      ADC #$0010
+      LSR A
+      STA !KX
+      LDA !FigX+<d>
+      SEC
+      SBC.l BoxTab,X
+      SEC
+      SBC #$000C
+      CMP #$0100
+      BCS ?no
+      ADC #$0010
+      LSR A
+      ; The ropes' test, for a sprite with t = (x + 16) / 2 and y:
+      ;   t >= !RopeXR:  own priority if t - y + !RopeYR (+ 1 if t >= y) is negative
+      ;   else t >= !RopeXL:  own priority
+      ;   else:  own priority if t + y >= !RopeYL
+      ; The first sum is never more than (most t) - (top) + !RopeYR + 1, the last never less
+      ; than (least t) + (top).  So if those two pass, or no sprite can be in that part of
+      ; the test at all, every sprite gets the figure's own priority.
+?ropes:
+      CMP !RopeXR
+      BCC ?rok
+      STY !KY
+      SEC
+      SBC !KY
+      SEC
+      ADC !RopeYR
+      BPL ?no
+      LDA !RopeYR             ; (the sums have to be free of overflow for that to hold)
+      CLC
+      ADC #$4000
+      BMI ?no
+?rok: LDA !KX
+      CMP !RopeXL
+      BCS ?yes
+      TYA
+      CLC
+      ADC !KX
+      CMP !RopeYL
+      BCC ?no
+?yes: LDA #$0001
+      STA.w <flag>
+      PLY
+      RTL
+endmacro
+
+BoxCheckA:
+      %BoxCheck(0, !PlainA)
+BoxCheckB:
+      %BoxCheck(!B, !PlainB)
+
+; One sprite: X = table pointer, Y = list index, S = its word from the tile list.
+; clc: 1 = the carry may be set on the way in.
+macro PlainSprite(kind, flip, d, clc)
+      LDA [!Offs+<d>],Y
+      AND #$00FF
+    if <flip>
+      EOR #$FF7F
+    else
+      EOR #$0080
+    endif
+    if <clc>
+      CLC
+    endif
+      ADC !KX
+    if <kind> == 2
+      CLC
+      ADC #$0004
+    endif
+      STA $00,X
+      LDA [!Offs+<d>],Y
+      XBA
+      AND #$00FF
+      EOR #$0080
+      CLC
+      ADC !KY
+    if <kind> == 2
+      CLC
+      ADC #$0004
+    endif
+      STA $01,X
+      TSC
+      AND #$C000
+    if <flip>
+      EOR #$4000
+    endif
+      ORA !SlotAttr,Y
+    if <kind> == 1
+      ORA #$0200
+    endif
+      ORA !P92
+      STA $02,X
+    if <kind> == 2
+      STZ $0220,X
+    else
+      LDA #$0002
+      STA $0220,X
+    endif
+      INX
+      INX
+      INX
+      INX
+endmacro
+
+; The loop, as SpriteLoop.
+macro PlainLoop(flip, done, bail, d, count, layered, sort)
+?next:
+      LDA [!Tiles+<d>],Y
+      TCS
+    if <layered>
+      AND #$3000
+      CMP !Layer
+      BEQ ?hit
+      LDA.w <sort>
+      BNE ?stop
+      INY
+      INY
+      CPY <count>
+      BNE ?next
+?stop:
+      JMP <done>
+?hit: TSC
+    endif
+      AND #$0F00
+      CMP #$0500
+      BCS ?other
+?norm:
+      %PlainSprite(0, <flip>, <d>, 0)
+?step:
+      INY
+      INY
+      CPY <count>
+      BNE ?next
+      JMP <done>
+?other:
+      CMP #$0700
+      BCC ?pal
+      BEQ ?ram
+      CMP #$0800
+      BEQ ?small
+      JMP <bail>
+?ram: CLC
+      JMP ?norm
+?pal: %PlainSprite(1, <flip>, <d>, 0)
+      JMP ?step
+?small:
+      %PlainSprite(2, <flip>, <d>, 1)
+      JMP ?step
+endmacro
+
+; The original leaves the last sprite's x and y behind.  X = table pointer after the loop.
+macro PlainLast()
+      CPX !OamPtr
+      BEQ ?none
+      DEX
+      DEX
+      DEX
+      DEX
+      LDA $00,X
+      AND #$00FF
+      STA !LastX
+      LDA $01,X
+      AND #$00FF
+      STA !LastY
+      INX
+      INX
+      INX
+      INX
+?none:
+endmacro
+
+PlainSingle:                  ; from FastSingle: X = table pointer, Y = 0
+      BIT !Flip
+      BVC +
+      JMP .mir
++     %PlainLoop(0, .done, .bail, 0, !Count2, 0, 0)
+.mir: %PlainLoop(1, .done, .bail, 0, !Count2, 0, 0)
+.done:
+      %PlainLast()
+      JML FastSingle_done
+.bail:
+      JML FastSingle_bail
+
+PlainPairA:                   ; from the hold routine: X = table pointer, Y = where in the list
+      BIT !Flip
+      BVC +
+      JMP .mir
++     %PlainLoop(0, .done, .bail, 0, !Count2, 1, !SortA)
+.mir: %PlainLoop(1, .done, .bail, 0, !Count2, 1, !SortA)
+.done:
+      %PlainLast()
+      JML FastPair_doneA
+.bail:
+      JML FastPair_bailA
+
+PlainPairB:
+      BIT !Flip+!B
+      BVC +
+      JMP .mir
++     %PlainLoop(0, .done, .bail, !B, !CountB2, 1, !SortB)
+.mir: %PlainLoop(1, .done, .bail, !B, !CountB2, 1, !SortB)
+.done:
+      %PlainLast()
+      JML FastPair_doneB
+.bail:
+      JML FastPair_bailB
+
 LayerOrderBits:
       incsrc "../build/layerorder.asm"
 SpeedEnd3:
@@ -2035,3 +2320,11 @@ FastUp2:
 
 SpeedEnd4:
 assert SpeedEnd4 <= $C533DB+3745
+
+; -----------------------------------------------------------------------------------------
+; The poses' boxes (tools/boxes.py): a byte per pose saying which kind of box it has, and
+; four words per kind: least x offset, most (+ 4), least y offset, most (+ 4).
+org $D5C220
+      incsrc "../build/boxes.asm"
+SpeedEnd5:
+assert SpeedEnd5 <= $D60000

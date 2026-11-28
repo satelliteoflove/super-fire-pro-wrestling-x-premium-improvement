@@ -9,6 +9,8 @@ Writes the labels beside the ROM as .sym (name address).  Before assembling it c
 the ROM still holds the tables and code the patch was written against.
 """
 import argparse, os, shutil, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import boxes
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # (address, bytes as hex): things the fast routines hard-code or jump into
@@ -53,7 +55,7 @@ EXPECT = [
 ]
 
 # where the patch's code goes: unused space in the original (all $FF or all $00)
-FREE = [(0xC16F03, 0x8000 - 0x6F03), (0xC1E4D6, 0x10000 - 0xE4D6), (0xC544F4, 5207), (0xC533DB, 3745)]
+FREE = [(0xC16F03, 0x8000 - 0x6F03), (0xC1E4D6, 0x10000 - 0xE4D6), (0xC544F4, 5207), (0xC533DB, 3745), (0xD5C220, 15840)]
 
 
 def layer_order(rom):
@@ -87,6 +89,7 @@ def main():
     for ad, n in FREE:
         if set(rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + n]) - {0x00, 0xFF}: sys.exit('ROM has something at $%06X where the patch puts its code' % ad)
     open(os.path.join(ROOT, 'build', 'layerorder.asm'), 'w').write(layer_order(rom))
+    open(os.path.join(ROOT, 'build', 'boxes.asm'), 'w').write(boxes.asm(rom, os.path.join(ROOT, 'build', 'boxes.json')))
     shutil.copyfile(a.rom, out)
     sym = os.path.splitext(out)[0] + '.sym'
     r = subprocess.run(['asar', '-DTEST=%d' % (1 if a.test else 0), '--symbols=wla', '--symbols-path=' + sym + '.wla',
