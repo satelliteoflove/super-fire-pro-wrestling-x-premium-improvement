@@ -71,6 +71,10 @@ endif
 !C_lastx  = !Cache+64
 !C_lasty  = !Cache+68
 !C_pend   = !Cache+72         ; the table pointer it started at, while it is being drawn
+!C_sgen   = !Cache+76         ; shadows: the pass the wrestler's shadow table was last filled on,
+!C_sshape = !Cache+80         ; and from what: the shape, the flip, the place on screen
+!C_sflip  = !Cache+84
+!C_soff   = !Cache+88
 
 ; ---- tables in bank $81 (data bank while the sprite code runs)
 !SlotAttr = $A91E             ; word per sprite of a figure: its tile number
@@ -808,6 +812,48 @@ ShadowFill:
       LSR A
       LSR A
       TAX
+      ; A wrestler's table is filled every other pass.  If it was filled two passes ago from
+      ; the same shape, flip and place, it is right as it stands.
+      LDA !ShTable
+      LDY #$0000
+      CMP #$3600
+      BEQ +
+      LDY #$0080
+      CMP #$3684
+      BEQ +
+      LDY #$0100
+      CMP #$3642
+      BEQ +
+      LDY #$0180
++     LDA.w !Gen
+      SEC
+      SBC #$0002
+      CMP.w !C_sgen,Y
+      BNE .fill
+      TXA
+      CMP.w !C_sshape,Y
+      BNE .fill
+      LDA !ShOff
+      CMP.w !C_soff,Y
+      BNE .fill
+      LDA !ShFlip
+      EOR.w !C_sflip,Y
+      AND #$4000
+      BNE .fill
+.same:
+      LDA.w !Gen
+      STA.w !C_sgen,Y
+      CLC
+      RTS
+.fill:
+      LDA.w !Gen
+      STA.w !C_sgen,Y
+      TXA
+      STA.w !C_sshape,Y
+      LDA !ShOff
+      STA.w !C_soff,Y
+      LDA !ShFlip
+      STA.w !C_sflip,Y
       PHB
       PEA $7E00
       PLB
