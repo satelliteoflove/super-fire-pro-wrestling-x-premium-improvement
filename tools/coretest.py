@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Run a scenario in other emulators (libretro cores) and report the game's speed there.
 
-  tools/coretest.py ROM NAME [--frames 36000] [--ai N] [--ring N] [--core bsnes|snes9x|PATH] [--out dir]
+  tools/coretest.py ROM NAME --shadows on [--frames 36000] [--ai N] [--ring N] [--core bsnes|snes9x|PATH] [--out dir]
+
+--shadows has to be given (on, auto or off) and is printed with the result: it used to default to
+auto, and a run meant to be "Shadows on" was once made on Auto without anyone noticing.
 
 The game counts its own passes of the main loop at $7E:0162 (16 bits); speed is that count's
 advance over the vblanks run, from 300 vblanks after the versus screen is left.  Matches do
@@ -19,7 +22,7 @@ CORES = {'bsnes': '~/.config/retroarch/cores/bsnes_mercury_accuracy_libretro.so'
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('rom'); ap.add_argument('name'); ap.add_argument('--frames', type=int, default=36000)
     ap.add_argument('--ai', type=int, default=1); ap.add_argument('--ring', type=int, default=0)
-    ap.add_argument('--shadows', default='auto'); ap.add_argument('--core', default='bsnes'); ap.add_argument('--out'); ap.add_argument('--every', type=int, default=3600)
+    ap.add_argument('--shadows', required=True, choices=['on', 'auto', 'off']); ap.add_argument('--core', default='bsnes'); ap.add_argument('--out'); ap.add_argument('--every', type=int, default=3600)
     a = ap.parse_args()
     os.environ['SNES_CORE'] = os.path.expanduser(CORES.get(a.core, a.core))
     import emu
@@ -42,8 +45,8 @@ def main():
         last = c
         if f > f0 and (f - f0) % a.every == 0: e.screenshot(os.path.join(out, 'f%06d.png' % f))
     n = total - start
-    print('%s %s: %d passes in %d vblanks: speed %.3f; per %d vblanks: %s; slowest second %.2f' % (
-        a.core, a.name, passes, n, passes / n, a.every, ' '.join('%.2f' % (w / a.every) for w in win), min(secs) / 60))
+    print('%s %s, Shadows %s: %d passes in %d vblanks: speed %.3f; per %d vblanks: %s; slowest second %.2f' % (
+        a.core, a.name, a.shadows, passes, n, passes / n, a.every, ' '.join('%.2f' % (w / a.every) for w in win), min(secs) / 60))
 
 
 if __name__ == '__main__':

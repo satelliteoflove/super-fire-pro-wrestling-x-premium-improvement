@@ -58,6 +58,10 @@ Speed in a ten-minute match played by the computer against itself, as a share of
 | Tag match, Shadows on Auto | 98% | 100% |
 | Singles match, Shadows on | 100% | 100% |
 
+bsnes and Snes9x agree with Mesen. In the same battle royal with Shadows on, the original ran at
+79% in bsnes and 74% in Snes9x, and the patched game ran at full speed in both, apart from a
+pause of about a second when the match ends, which the original has too.
+
 "Shadows" is a setting on the game's Option screen, and Auto is the default. With Shadows on, a
 four-wrestler match still drops a frame every 12 to 18 seconds or so, where the original dropped
 700 to 900 a minute. Getting rid of the last of it would have taken an added chip after all.
