@@ -57,6 +57,21 @@ endif
 !P92      = $B8
 !P30      = $BE
 
+; ---- memory of what was drawn on the pass before, to skip drawing a figure again when nothing
+;      about it has changed.  It lives in the two unused bytes after each staged size word
+;      ($03A0 + 4n): 32 words for each of the four wrestlers, a word every four bytes.
+!Cache    = $03A0
+!Gen      = !Cache+(31*4)     ; counts passes of the game loop (in the first wrestler's block, past what it uses)
+!C_gen    = !Cache            ; the pass this was drawn on
+!C_mode   = !Cache+4          ; 0 = drawn alone; else the other figure of the hold (its record + $C6)
+!C_start  = !Cache+8          ; where in the sprite table it started; 0 = nothing usable here
+!C_key    = !Cache+12         ; 8 words: $90-$9F as the figure setup left them
+!C_rope   = !Cache+44         ; 4 words: the ropes' numbers
+!C_end    = !Cache+60         ; what drawing it left: the table pointer, and the last sprite's x and y
+!C_lastx  = !Cache+64
+!C_lasty  = !Cache+68
+!C_pend   = !Cache+72         ; the table pointer it started at, while it is being drawn
+
 ; ---- tables in bank $81 (data bank while the sprite code runs)
 !SlotAttr = $A91E             ; word per sprite of a figure: its tile number
 !SlotUp   = $A93E             ; word per sprite: offset of its entry in the upload list
@@ -374,6 +389,105 @@ macro FigConsts(d)
 endmacro
 
 ; -----------------------------------------------------------------------------------------
+; Skipping a figure that hasn't changed.  A figure's sprites are a function of what the setup
+; leaves in $90-$9F, the ropes' numbers and the place in the table it starts at.  When all of
+; those are what they were on the pass before, and the figure was drawn in full then, its
+; entries are still in the table from last time and only the pointer has to move on.
+; Y = offset of the block for the figure whose record + $C6 is in !UpBase+d.
+macro CacheBase(d)
+      LDA !UpBase+<d>
+      LDY #$0000
+      CMP.w #$0B7D+$C6
+      BCC ?ok
+      LDY #$0080
+      CMP.w #$0C81+$C6
+      BCC ?ok
+      LDY #$0100
+      CMP.w #$0D85+$C6
+      BCC ?ok
+      LDY #$0180
+?ok:
+endmacro
+
+macro KeyCmp(d, miss)
+      LDA.b $96+<d> : CMP.w !C_key+12,Y : BNE <miss>
+      LDA.b $98+<d> : CMP.w !C_key+16,Y : BNE <miss>
+      LDA.b $9A+<d> : CMP.w !C_key+20,Y : BNE <miss>
+      LDA.b $9C+<d> : CMP.w !C_key+24,Y : BNE <miss>
+      LDA.b $9E+<d> : CMP.w !C_key+28,Y : BNE <miss>
+      LDA.b $94+<d> : CMP.w !C_key+8,Y : BNE <miss>
+      LDA.b $90+<d> : CMP.w !C_key,Y : BNE <miss>
+      LDA.b $92+<d> : CMP.w !C_key+4,Y : BNE <miss>
+endmacro
+
+macro KeyPut(d)
+      LDA.b $90+<d> : STA.w !C_key,Y
+      LDA.b $92+<d> : STA.w !C_key+4,Y
+      LDA.b $94+<d> : STA.w !C_key+8,Y
+      LDA.b $96+<d> : STA.w !C_key+12,Y
+      LDA.b $98+<d> : STA.w !C_key+16,Y
+      LDA.b $9A+<d> : STA.w !C_key+20,Y
+      LDA.b $9C+<d> : STA.w !C_key+24,Y
+      LDA.b $9E+<d> : STA.w !C_key+28,Y
+endmacro
+
+; The first (or only) figure: drawn last pass, from the same place in the table, same ropes.
+macro CacheCmpA(miss)
+      LDA.w !Gen
+      DEC A
+      CMP.w !C_gen,Y
+      BNE <miss>
+      LDA !OamPtr
+      CMP.w !C_start,Y
+      BNE <miss>
+      %KeyCmp(0, <miss>)
+      LDA !RopeXR : CMP.w !C_rope,Y : BNE <miss>
+      LDA !RopeXL : CMP.w !C_rope+4,Y : BNE <miss>
+      LDA !RopeYR : CMP.w !C_rope+8,Y : BNE <miss>
+      LDA !RopeYL : CMP.w !C_rope+12,Y : BNE <miss>
+endmacro
+
+macro CachePutA()
+      LDA #$0000
+      STA.w !C_start,Y        ; not usable until the figure has been drawn in full
+      LDA !OamPtr
+      STA.w !C_pend,Y
+      %KeyPut(0)
+      LDA !RopeXR : STA.w !C_rope,Y
+      LDA !RopeXL : STA.w !C_rope+4,Y
+      LDA !RopeYR : STA.w !C_rope+8,Y
+      LDA !RopeYL : STA.w !C_rope+12,Y
+endmacro
+
+; Drawn in full: make the block usable.  Not if no sprite came of it, for then the last
+; sprite's x and y are whatever they were before.
+macro CacheDone()
+      %CacheBase(0)
+      LDA !OamPtr
+      CMP.w !C_pend,Y
+      BEQ ?no
+      STA.w !C_end,Y
+      LDA.w !C_pend,Y
+      STA.w !C_start,Y
+      LDA !LastX
+      STA.w !C_lastx,Y
+      LDA !LastY
+      STA.w !C_lasty,Y
+      LDA.w !Gen
+      STA.w !C_gen,Y
+?no:
+endmacro
+
+macro CacheHit()
+      LDA.w !C_end,Y
+      STA !OamPtr
+      LDA.w !C_lastx,Y
+      STA !LastX
+      LDA.w !C_lasty,Y
+      STA !LastY
+endmacro
+
+; -----------------------------------------------------------------------------------------
 ; A figure on its own.  In: X = figure record.  Replaces $C1:18E7.
 FastSingle:
       LDA $B4,X
@@ -384,6 +498,19 @@ FastSingle:
       TSC
       STA !SaveS
       %FigSetup(0, !Count2)
+      %CacheBase(0)
+      LDA !Upload
+      BNE .miss               ; new tiles to list: that has to be done, and the sprites with it
+      LDA.w !C_mode,Y
+      BNE .miss
+      %CacheCmpA(.miss)
+.hit:
+      %CacheHit()
+      RTS
+.miss:
+      %CachePutA()
+      LDA #$0000
+      STA.w !C_mode,Y
       LDA !Upload
       BEQ +
       %UploadList(0, !Count2, 0)
@@ -398,6 +525,7 @@ FastSingle:
       %SpriteLoop(1, .done, .bail, 0, !Count2, 0)
 .done:
       STX !OamPtr
+      %CacheDone()
       LDA !SaveS
       TCS
       RTS
@@ -427,6 +555,43 @@ FastPair:
       LDX $B8
       %FigSetup(!B, !CountB2)
       STZ !Layer
+      %CacheBase(0)
+      LDA !Upload
+      ORA !Upload+!B
+      BNE .missA
+      LDA !UpBase+!B
+      CMP.w !C_mode,Y
+      BNE .missA
+      %CacheCmpA(.missA)
+      BRA +
+.missA:
+      JMP .miss
++     %CacheBase(!B)          ; and the other figure: drawn with this one last pass, and the same now
+      LDA.w !Gen
+      DEC A
+      CMP.w !C_gen,Y
+      BNE .miss
+      LDA !UpBase
+      CMP.w !C_mode,Y
+      BNE .miss
+      %KeyCmp(!B, .miss)
+.hit:
+      %CacheBase(0)
+      %CacheHit()
+      RTS
+.miss:
+      %CacheBase(0)
+      %CachePutA()
+      LDA !UpBase+!B
+      STA.w !C_mode,Y
+      %CacheBase(!B)
+      LDA #$0000
+      STA.w !C_start,Y
+      LDA !UpBase
+      STA.w !C_mode,Y
+      LDA.w !Gen
+      STA.w !C_gen,Y
+      %KeyPut(!B)
 .layer:
       LDA !Upload
       BEQ +
@@ -463,7 +628,8 @@ FastPair:
       CMP #$3000
       BEQ +
       JMP .layer
-+     LDA !SaveS
++     %CacheDone()
+      LDA !SaveS
       TCS
       RTS
 .bailA:                       ; the original takes over in the same loop, at the same sprite
@@ -835,7 +1001,22 @@ macro PackAll()
     endwhile
 endmacro
 
+; Once a pass, on every screen: the count that says how old a remembered drawing is.  When
+; it comes round to zero (every 18 minutes) everything remembered is thrown away, so that
+; nothing can be taken for last pass's that is 65,536 passes old.
+macro GenTick()
+      REP #$20
+      INC.w !Gen
+      BNE ?ok
+      STZ.w !C_start
+      STZ.w !C_start+$80
+      STZ.w !C_start+$100
+      STZ.w !C_start+$180
+?ok:  SEP #$20
+endmacro
+
 FastPack:
+      %GenTick()
       %PackAll()
       LDX #$039E              ; the registers as the loop leaves them
       LDY #$0000
@@ -843,6 +1024,7 @@ FastPack:
 
 if !TEST
 TestPack:
+      %GenTick()
 T_pack_before:
       NOP
       %PackAll()
