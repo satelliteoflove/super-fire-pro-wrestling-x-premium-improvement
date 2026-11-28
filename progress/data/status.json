@@ -1,10 +1,10 @@
 {
  "phase": "2. Rewriting the hot routines",
- "doing": "Release package built (BPS, draft readme); waiting on Chris's read of the readme",
+ "doing": "Test release 0.9 packaged; drafts waiting on Chris",
  "next": [
-  "A run on real hardware if Chris has a way; then the RHDN page text"
+  "Put the repository on GitHub with the 0.9 release, then the forum post"
  ],
- "updated": "2026-11-28T10:12:31-0500",
+ "updated": "2026-11-28T11:42:14-0500",
  "done": [
   {
    "ts": "2026-11-28T00:17:19-0500",
