@@ -6,11 +6,11 @@ Guidance for Claude Code when working in this repository.
 
 An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super Famicom) to get rid of its slowdown in matches with four wrestlers. Asked for by SCD on RHDN after the Outlander SA-1 patch. Whatever is done has to work with the "Brian" English translation (`sfpwxp-brian.zip`, RHDN translation 3238), or come with a way for players to have both.
 
-**Status: investigation done, nothing patched.** Read `docs/slowdown-investigation.html` first; it has the measurements, where the time goes, the options and the open questions. The short version:
+**Status: speed patch under way on the stock CPU (branch `feature/speed-patch`), no SA-1.** Chris asked for the most that can be had without the chip, ideally four wrestlers at full speed with Shadows on. `docs/slowdown-investigation.html` has the measurements from before the patch, where the time went and the options. The patch is `src/speed.asm`; `progress/` is a phone-sized progress page served on port 8100 (systemd user unit `sfpwx-progress`), fed by `tools/progress.py`.
 
-- The trigger is the Option screen's Shadows setting. On, a four-man match runs at about three-quarters speed with long stretches at half. Auto (the default) turns shadows off for four wrestlers and still stutters. Singles never drops a frame.
-- More than half of a four-man pass is one routine, the sprite table builder at `$C1:0BF5`. Shadows are window tables built at `$C5:6A1D`.
-- The recommendation is to rewrite those routines for the S-CPU first and decide about an SA-1 only after measuring that. Chris has not decided yet.
+- The trigger is the Option screen's Shadows setting. On, a four-man match ran at about three-quarters speed with long stretches at half. Auto (the default) turns shadows off for four wrestlers and still stuttered. Singles never drops a frame.
+- The rule for the patch: the game's output must not change. Every fast routine either produces what the original would have (sprite table, size bits, shadow tables, all of low RAM bar named scratch) or hands the work to the original. The one stated exception is the vblank tile upload, which skips pieces no sprite uses; video memory then differs from the original's in tiles that are never shown.
+- What is rewritten so far: the sprite routines for a wrestler alone (`$C1:18E7`), two in a hold (`$C1:1CB8`) and the referee (`$C1:3794`), the shadow table loop (`$C5:6AAD`), size-bit packing (`$80:DCFC`), the vblank tile upload (`$C1:3914`), plus a shortcut that leaves a wrestler's sprites alone when nothing about them changed since the pass before.
 
 ## The ROMs
 
@@ -22,10 +22,17 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 
 ## Commands
 
+    python3 tools/build.py                 # build/sfpwxp-fast-en.sfc from build/sfpwxp-en.sfc with asar (checks the bytes it hooks first)
+    python3 tools/equiv.py br --shadows on --frames 5000    # checking ROM: fast routine, then the original, on the same input; compares memory
+    tools/bench.sh NAME build/ROM.sfc PREFIX br_on tag_on br_auto tag_auto 1v1_on    # ten-minute matches, results into progress/data/runs.jsonl
+    python3 tools/progress.py note step "..."               # journal line for the progress page (also: status --phase --doing --next --done)
+
     # a CPU-only match typed in from the title screen, every pass of the game loop recorded
     python3 tools/scenario.py build/sfpwxp-en.sfc br --shadows on --frames 36000 --lua tools/load.lua --out build/m_br_on
     python3 tools/load.py build/m_br_on/load.csv --hist
     python3 tools/load.py build/m_br_on/load.csv --whatif draw=0.5,shadow=0.5,pack=0.5
+    # other --lua files: tools/spans.lua (clocks per call of chosen routines), tools/same.lua (how often a wrestler's
+    # drawing repeats), tools/tiles.lua (does a skipped tile upload ever show), tools/gaps.lua, tools/rw.lua
 
     python3 tools/coretest.py build/sfpwxp-en.sfc br --core bsnes       # speed in bsnes / snes9x (libretro)
     python3 tools/nav.py build/sfpwxp-en.sfc --load STATE down down start   # step through menus, a screenshot per press
@@ -43,3 +50,9 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 - Code called at the end of a pass through `$85:C1AD` runs in the vblank handler, not in the pass: `$80:D794` puts the rest of the calling routine off until vblank.
 - The sprite routines use the stack pointer as a spare register with NMI switched off (`$4200` = 0). Anything hooked in there has no stack.
 - Mesen's master clock, read from Lua, is a signed 32-bit number and wraps every 200 seconds of console time. Take differences and add 2^32 to a negative one.
+- The patch keeps its notes on what it drew last pass in the two unused bytes after each staged size word (`$03A0 + 4n`); `tools/gaps.lua` showed nothing in the game reads or writes them. `tools/equiv.lua` leaves them out of its compare and its restore.
+- In the sprite code, `$82`-`$83` are used by the tile upload arithmetic. Scratch that looks free in one routine may not be in the next; check `src/speed.asm` for every use before taking a direct page byte.
+- The checking ROM's compare has to set aside calls an interrupt landed in: the NMI, and the timer IRQ too.
+- Free space the patch uses (checked blank by `tools/build.py`): `$C1:6F03`-`$7FFF`, `$C1:E4D6`-`$FFFF`, `$C5:44F4` (5,207 bytes). `$C5:33DB` (3,745 bytes) is still unused.
+- asar: a branch to a label more than 127 bytes off fails at build time, and macro-local labels show up in the symbol file as `:macro_N_name`.
+- Run long jobs in the background and wait for their notification; don't run more than about eight emulators at once or the exact profiler times out.

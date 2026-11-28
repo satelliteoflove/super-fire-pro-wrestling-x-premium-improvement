@@ -55,7 +55,10 @@ local function watch(name)
     local s = sp(); local diffs = {}
     for _, a in ipairs(ADDRS) do
       local o = emu.read(a, W)
-      if o ~= mid[a] and not IGNORE[a] and not (a <= s + 2 and a > s - 48) then diffs[#diffs + 1] = string.format("%04X fast %02X original %02X (was %02X)", a, mid[a], o, before[a]) end
+      -- the tile upload lists: the fast routines zero the entries the figure has no sprite
+      -- for, which the original leaves as they were (tools/tiles.lua checks that this never shows)
+      local zeroed = a >= 0x10CA and a <= 0x118B and mid[a] == 0 and o == before[a]
+      if o ~= mid[a] and not zeroed and not IGNORE[a] and not (a <= s + 2 and a > s - 48) then diffs[#diffs + 1] = string.format("%04X fast %02X original %02X (was %02X)", a, mid[a], o, before[a]) end
     end
     if #diffs > 0 then
       st.bad = st.bad + 1

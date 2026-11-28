@@ -94,6 +94,14 @@ endif
 !PackLoop       = $80DD1B
 !PackAfter      = $80DD38     ; its RTS
 
+; ---- vblank: new tiles for a wrestler whose pose changed ($C1:38F3 on).  Two wrestlers a
+;      vblank at most, each with a list of 32 sources (3 bytes each: address, bank) for 32
+;      transfers of 64 bytes, one after another in video memory.
+!HookUp1        = $C13914     ; STA $2116 : LDA #$10C9 : TCS : SEP #$20, then the 32 transfers
+!UpAfter1       = $3ABD
+!HookUp2        = $C13AC7     ; the same for the second list ($112B)
+!UpAfter2       = $3C75
+
 ; ---- shadows ($C5:6AAD builds one wrestler's window table, 32 lines)
 !HookShadow     = $C56AC5     ; LDA $B4,X : STA $90, then the loop over the lines
 !ShadowLoop     = $C56AC9     ; ... the original loop
@@ -135,6 +143,10 @@ else
 endif
 org !PackAfter
 T_pack_after:
+org !HookUp1
+      JMP FastUp1
+org !HookUp2
+      JMP FastUp2
 
 org $C16F03
 ; -----------------------------------------------------------------------------------------
@@ -360,6 +372,24 @@ macro UploadList(d, count, layered)
       INY
       CPY <count>
       BNE ?next
+    if <layered>
+      LDA !Layer
+      BNE ?ret                ; once per figure is enough
+    endif
+      ; The list has room for 16 sprites and the vblank handler sends all 32 of its entries
+      ; every time, the ones this pose has no sprite for with whatever an earlier pose (of any
+      ; wrestler) left in them.  No sprite shows those tiles.  Zero them, and the handler
+      ; (FastUp, below) skips them.
+      LDA <count>
+      CMP #$0021
+      BCS ?ret
+      TAX
+      LDA.w #?ret
+      STA !P30
+      LDY !Upload+<d>
+      LDA #$0000
+      JMP (ZeroTab,X)
+?ret:
 endmacro
 
 ; What is the same for every sprite of a figure: !KX, !KY, !P92, !P30.  Keeps X and Y.
@@ -977,6 +1007,96 @@ FastRef:
       JMP !ObjRefLoop
 
 ; -----------------------------------------------------------------------------------------
+; Zero the upload list entries of sprite slots <i> and up.  Y = the list, A = 0; goes back
+; through the address in !P30 (there is no stack here).  A slot has two entries, for the
+; top and bottom halves of its 16x16 tile, $18 apart.
+function slotup(i) = select(less(i, 8), i*3, i*3+24)
+macro ZeroSlot(i)
+Zero<i>:
+      STA.w slotup(<i>),Y
+      STA.w slotup(<i>)+1,Y
+      STA.w slotup(<i>)+$18,Y
+      STA.w slotup(<i>)+$19,Y
+endmacro
+    !i = 0
+    while !i < 16
+      %ZeroSlot(!i)
+      !i #= !i+1
+    endwhile
+Zero16:
+      JMP (!P30)
+ZeroTab:
+      dw Zero0, Zero1, Zero2, Zero3, Zero4, Zero5, Zero6, Zero7
+      dw Zero8, Zero9, Zero10, Zero11, Zero12, Zero13, Zero14, Zero15, Zero16
+
+; -----------------------------------------------------------------------------------------
+; Vblank: a wrestler's new tiles.  As the original, entry by entry, except that an entry
+; that is all zero is skipped (the original would send 64 bytes of the direct page to tiles
+; no sprite uses).  Two copies of each entry's code: V for when video memory's address is
+; where this entry's tiles go (the entry before was sent), S for when it isn't (the entry
+; before was skipped) and has to be set first.
+; In: A = the wrestler's address in video memory, X = $0040, D = $4300, 16-bit A.
+macro UpEntry(n, vbase, k, k1)
+Up<n>_V<k>:
+      PLY
+      BNE ?vdo
+      PLA
+      BEQ Up<n>_S<k1>
+      BRA ?vgo
+?vdo: PLA
+?vgo: STY $02
+      STA $04
+      STX $05
+      LDA #$01
+      STA $420B
+      BRA Up<n>_V<k1>
+Up<n>_S<k>:
+      PLY
+      BNE ?sdo
+      PLA
+      BEQ Up<n>_S<k1>
+      BRA ?sgo
+?sdo: PLA
+?sgo: STA $04
+      REP #$20
+      LDA.w <vbase>
+      CLC
+      ADC.w #<k>*32
+      STA $2116
+      SEP #$20
+      STY $02
+      STX $05
+      LDA #$01
+      STA $420B
+endmacro
+
+macro UpList(n, vbase, list, after)
+      STA $2116
+      LDA.w #<list>-1
+      TCS
+      SEP #$20
+    !k = 0
+    while !k < 32
+      !k1 #= !k+1
+      %UpEntry(<n>, <vbase>, !k, !k1)
+      !k #= !k+1
+    endwhile
+Up<n>_V32:
+Up<n>_S32:
+      JMP <after>
+endmacro
+
+FastUp1:
+      %UpList(1, $10C8, $10CA, !UpAfter1)
+FastUp2:
+      %UpList(2, $112A, $112C, !UpAfter2)
+
+SpeedEnd2:
+assert SpeedEnd2 <= $C20000
+
+; =========================================================================================
+org $C544F4
+; -----------------------------------------------------------------------------------------
 ; Size bits, packed: the original's arithmetic for each of the 32 bytes, last byte first as
 ; it does them, without the loop around it.  A is 8 bits wide here.
 macro PackByte(g)
@@ -1035,5 +1155,5 @@ T_pack_mid:
       JML !PackLoop
 endif
 
-SpeedEnd2:
-assert SpeedEnd2 <= $C20000
+SpeedEnd3:
+assert SpeedEnd3 <= $C544F4+5207

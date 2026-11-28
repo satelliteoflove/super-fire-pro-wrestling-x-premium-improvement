@@ -27,11 +27,19 @@ EXPECT = [
     (0xC1A879, '002e022e042e062e082e0a2e0c2e0e2e'),          # tile numbers for the referee's first eight sprites
     (0xC1A899, '202e222e242e262e'),                          # ... and the other four
     (0xC0DD15, 'a29e05a02000c2218ae90f00aae220b50c0a0a15080a0a15040a0a150088997e03d0e360'),   # size bit packing loop
+    (0xC13914, '8d1621a9c9101be2207a8402'),                  # vblank: first tile upload list
+    (0xC13ABD, 'c220ad2a11'),                                # ... what follows it
+    (0xC13AC7, '8d1621a92b111be2207a8402'),                  # second list
+    (0xC13C75, 'c220ad8c11'),
+    (0xC1A93E, '0000030006000900 0c000f0012001500 3000330036003900 3c003f0042004500'.replace(' ', '')),   # upload list offset by sprite slot
     (0xC118A0, '20b81c'),                                    # JSR $1CB8 in the object loop
     (0xC11CB8, '64813b852cb55b85b8'),                        # start of the routine for a pair
 ] + [(a, bytes([0xB7, p, 0x1B, 0xB7, p - 3, 0x85, 0xB6, 0x29, 0x00, 0x30, 0xC9, 0x00, l]).hex())       # its six loops
      for a, p, l in ((0xC11D6E, 0x9D, 0x00), (0xC11E7C, 0xB1, 0x00), (0xC11F8A, 0x9D, 0x10), (0xC12098, 0xB1, 0x10), (0xC121A6, 0x9D, 0x20), (0xC122B4, 0xB1, 0x20))] + [
 ]
+
+# where the patch's code goes: unused space in the original (all $FF or all $00)
+FREE = [(0xC16F03, 0x8000 - 0x6F03), (0xC1E4D6, 0x10000 - 0xE4D6), (0xC544F4, 5207)]
 
 
 def main():
@@ -44,6 +52,8 @@ def main():
     for ad, hx in EXPECT:
         b = bytes.fromhex(hx)
         if rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + len(b)] != b: sys.exit('ROM differs from what the patch expects at $%06X' % ad)
+    for ad, n in FREE:
+        if set(rom[ad & 0x3FFFFF:(ad & 0x3FFFFF) + n]) - {0x00, 0xFF}: sys.exit('ROM has something at $%06X where the patch puts its code' % ad)
     shutil.copyfile(a.rom, out)
     sym = os.path.splitext(out)[0] + '.sym'
     r = subprocess.run(['asar', '-DTEST=%d' % (1 if a.test else 0), '--symbols=wla', '--symbols-path=' + sym + '.wla',
