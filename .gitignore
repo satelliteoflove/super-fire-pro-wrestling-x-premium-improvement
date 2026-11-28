@@ -1,0 +1,8 @@
+# The game ROM is copyrighted: never commit it or anything built from it.
+*.sfc
+*.smc
+*.fig
+*.srm
+*.mss
+build/
+__pycache__/
