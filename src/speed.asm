@@ -27,6 +27,13 @@ endif
 !PairLoopA2     = $21A6
 !PairLoopB2     = $22B4
 
+; ---- the list of objects to draw ($C1:17E1): up to five (four wrestlers and the referee) from
+;      the pointers at $0FF5, those in use, sorted by depth ($AE of the record), deepest first
+!ObjSort        = $17E1
+!HookSort       = $C10C01     ; JSR $17E1
+!ObjList  = $10BC
+!SortKey  = $B8               ; (the original's scratch too)
+
 ; ---- direct page variables of the original sprite code (names are ours)
 !SaveS    = $2C               ; stack pointer, kept here while S is used as a spare register
 !LastX    = $28               ; x and y of the sprite last worked on
@@ -163,6 +170,12 @@ else
       JSR FastRef
   org !HookPack
       JML FastPack
+endif
+org !HookSort
+if !TEST
+      JSR TestSort
+else
+      JSR FastSort
 endif
 org !PackAfter
 T_pack_after:
@@ -1346,6 +1359,67 @@ UploadA:
       %UploadRoutine(0, !Count2)
 UploadB:
       %UploadRoutine(!B, !CountB2)
+
+; -----------------------------------------------------------------------------------------
+; The list of objects to draw, in drawing order.  The original gathers the ones in use and
+; then bubble-sorts them, swapping neighbours only when the first has the smaller depth; that
+; leaves equal depths in the order they were gathered.  Putting each one in its place as it
+; is gathered, after everything of the same or greater depth, gives the same list.
+macro SortIn(c)
+      LDX.w $0FF5+(<c>*2)
+      LDA $12,X
+      BEQ ?skip               ; not in use
+      LDA $AE,X
+      STA !SortKey
+      PHY
+      PHX
+      CPY #$0000
+      BEQ ?place
+?shift:
+      LDX.w !ObjList-2,Y      ; the one before: smaller depth, then it moves up one
+      LDA $AE,X
+      CMP !SortKey
+      BCS ?place
+      TXA
+      STA.w !ObjList,Y
+      DEY
+      DEY
+      BNE ?shift
+?place:
+      PLA
+      STA.w !ObjList,Y
+      PLY
+      INY
+      INY
+?skip:
+endmacro
+
+FastSort:
+      LDY #$0000
+      %SortIn(0)
+      %SortIn(1)
+      %SortIn(2)
+      %SortIn(3)
+      %SortIn(4)
+      CPY #$0004
+      BCS +
+      JMP !ObjSort            ; fewer than two: the original's loop isn't made for it, let it do what it does
++     LDA #$FFFF
+      STA.w !ObjList,Y
+      RTS
+
+if !TEST
+TestSort:
+T_sort_before:
+      NOP
+      JSR FastSort
+T_sort_mid:
+      NOP
+      JSR !ObjSort
+T_sort_after:
+      NOP
+      RTS
+endif
 
 ; A wrestler's graphics addresses were just worked out again ($C1:0B1E, X = his record).  If
 ; one changed, his tiles in video memory are no longer what the next list would say they are.

@@ -35,6 +35,9 @@ EXPECT = [
     (0xC10B1E, '9c4c10a6beb5100a0a1502'),                    # start of the routine that works out a wrestler's graphics addresses
     (0xC10BB7, '8d4c10b91aac95d2'),                          # ... it notes a change in $104C
     (0xC10BEF, 'a988ee95d660'),                              # ... and its end
+    (0xC10C01, '20e117203018'),                              # JSR $17E1 (the object list), JSR $1830 (the object loop)
+    (0xC117E1, 'a00000a2feffb9f50f1869120085b8b2b8f008'),    # the object list routine
+    (0xC11803, '9ba9ffff99be1084b8a00000bebc10b5aebebe10d5aeb00a'),   # ... its sort
     (0xC118A0, '20b81c'),                                    # JSR $1CB8 in the object loop
     (0xC11CB8, '64813b852cb55b85b8'),                        # start of the routine for a pair
 ] + [(a, bytes([0xB7, p, 0x1B, 0xB7, p - 3, 0x85, 0xB6, 0x29, 0x00, 0x30, 0xC9, 0x00, l]).hex())       # its six loops
