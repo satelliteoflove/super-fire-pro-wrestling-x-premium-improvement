@@ -21,7 +21,7 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 
     python3 tools/ips.py apply "Super Fire Pro Wrestling X Premium (Japan).sfc" build/translation/sfpwxp-brian.ips build/sfpwxp-en.sfc
 
-(unzip `sfpwxp-brian.zip` into `build/translation/` first). HiROM: file offset `N` is address `$C0:0000 + N`; banks `$80`-`$BF` from `$8000` up mirror the same data and the engine runs from them.
+(unzip `sfpwxp-brian.zip` into `build/translation/` first; the zip is not in the repository and is git-ignored, since it is someone else's patch. It was taken out of the history on 2026-11-28 before the repository went to GitHub. Download it from RHDN, translation 3238). HiROM: file offset `N` is address `$C0:0000 + N`; banks `$80`-`$BF` from `$8000` up mirror the same data and the engine runs from them.
 
 ## Commands
 

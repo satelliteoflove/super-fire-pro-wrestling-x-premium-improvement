@@ -4,5 +4,8 @@
 *.fig
 *.srm
 *.mss
+# The fan translation is someone else's patch: get it from RHDN (translation 3238), don't commit it.
+sfpwxp-brian.zip
+*.ips
 build/
 __pycache__/

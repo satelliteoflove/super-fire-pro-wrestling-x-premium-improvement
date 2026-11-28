@@ -74,8 +74,8 @@ The source is `src/speed.asm`. `tools/build.py` checks the bytes at every place 
 before it assembles, so it stops if it's given a different ROM.
 
 The tests run in [Mesen 2](https://github.com/SourMesen/Mesen2) without a window, through
-`tools/run.py`. Most of them want the translated ROM, built by unzipping the translation into
-`build/translation/` and then:
+`tools/run.py`. Most of them want the translated ROM. The translation isn't in this repository: download it
+from RHDN (link above), unzip it into `build/translation/`, and then:
 
     python3 tools/ips.py apply "Super Fire Pro Wrestling X Premium (Japan).sfc" build/translation/sfpwxp-brian.ips build/sfpwxp-en.sfc
     python3 tools/build.py                                   # build/sfpwxp-fast-en.sfc
