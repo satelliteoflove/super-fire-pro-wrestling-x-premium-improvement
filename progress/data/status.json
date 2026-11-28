@@ -1,11 +1,21 @@
 {
- "phase": "1. Groundwork",
- "doing": "Setting up the build (asar), a test that proves a rewritten routine gives the same output as the original, and reading the sprite table routines in full",
+ "phase": "2. Rewriting the hot routines",
+ "doing": "Profiling the build with the three fast routines to see where the remaining time goes",
  "next": [
-  "Rewrite the single-figure sprite routine",
-  "Rewrite the two-wrestlers-in-a-hold routine",
-  "Rewrite the shadow table builder and the size-bit packing",
-  "Look at the game logic and vblank handler for what is left"
+  "Tighten the sprite loops, especially the one for two wrestlers in a hold",
+  "Speed up the referee's sprites and the smaller parts of sprite building",
+  "Pack only the sprite size bits that are in use",
+  "Look at the vblank handler and game logic for more margin"
  ],
- "updated": "2026-11-27T23:35:37-0500"
+ "updated": "2026-11-28T00:33:36-0500",
+ "done": [
+  {
+   "ts": "2026-11-28T00:17:19-0500",
+   "text": "Build, test harness and first three fast routines"
+  },
+  {
+   "ts": "2026-11-28T00:33:36-0500",
+   "text": "Build, test harness and first three fast routines"
+  }
+ ]
 }
