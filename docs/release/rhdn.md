@@ -3,8 +3,8 @@
 So far just the one: the post for the "Personal Projects" forum that asks for testers. The hack
 page description and the news post come after the feedback, with 1.0.
 
-The forum doesn't render Markdown, so the post below is plain text: no tables, no Markdown
-links, and the lists are just lines that start with a dash. This is the text with Chris's own
+The forum uses BBCode, not Markdown, so the post below has no tables or Markdown links, and
+its list is written with [list] and [li] tags. This is the text with Chris's own
 edits (2026-11-28).
 
 ## Personal Projects forum post
@@ -43,9 +43,11 @@ Now, why I'm asking for testers instead of just releasing it. I'm not familiar w
 
 Things I'd especially like to hear about:
 
-- Four-wrestler matches (battle royal and tag) with Shadows on. That's where the slowdown was worst.
-- Anything that looks off compared to the original: flickering or missing sprites, a wrestler showing up in front of the ropes when he ought to be behind them (or the other way around), or shadows that look wrong. Those are the parts of the game the patch rewrote.
-- Real hardware! I don't have a flash cart or an FPGA, so it's only been run in emulators (Mesen 2, bsnes and Snes9x). It doesn't use any special chip, so I'd expect it to work, but I can't say that it does until somebody tries it.
+[list]
+[li]Four-wrestler matches (battle royal and tag) with Shadows on. That's where the slowdown was worst.[/li]
+[li]Anything that looks off compared to the original: flickering or missing sprites, a wrestler showing up in front of the ropes when he ought to be behind them (or the other way around), or shadows that look wrong. Those are the parts of the game the patch rewrote.[/li]
+[li]Real hardware! I don't have a flash cart or an FPGA, so it's only been run in emulators (Mesen 2, bsnes and Snes9x). It doesn't use any special chip, so I'd expect it to work, but I can't say that it does until somebody tries it.[/li]
+[/list]
 
 If you do try it, please mention what you played it on and whether you had the translation applied.
 
