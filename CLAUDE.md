@@ -10,7 +10,8 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 
 - The trigger is the Option screen's Shadows setting. On, a four-man match ran at about three-quarters speed with long stretches at half. Auto (the default) turns shadows off for four wrestlers and still stuttered. Singles never drops a frame.
 - The rule for the patch: the game's output must not change. Every fast routine either produces what the original would have (sprite table, size bits, shadow tables, all of low RAM bar named scratch) or hands the work to the original. The one stated exception is the vblank tile upload, which skips pieces no sprite uses; video memory then differs from the original's in tiles that are never shown.
-- What is rewritten so far: the sprite routines for a wrestler alone (`$C1:18E7`), two in a hold (`$C1:1CB8`) and the referee (`$C1:3794`), the shadow table loop (`$C5:6AAD`), size-bit packing (`$80:DCFC`), the vblank tile upload (`$C1:3914` and `$C1:3AC7`), plus a shortcut that leaves a wrestler's sprites alone when nothing about them changed since the pass before.
+- What is rewritten so far: the sprite routines for a wrestler alone (`$C1:18E7`), two in a hold (`$C1:1CB8`), the same two outside the ring (`$C1:1A47`, `$C1:23C3`) and the referee (`$C1:3794`), the object list's sort (`$C1:17E1`), the shadow table loop (`$C5:6AAD`), size-bit packing (`$80:DCFC`), the vblank tile upload (`$C1:3914` and `$C1:3AC7`), plus two shortcuts: a wrestler's sprites are left alone when nothing about them changed since the pass before, and a wrestler whose pose's box (`tools/boxes.py`) is wholly on screen and on one side of the ropes' priority test is drawn by a short loop that does no per-sprite tests (`BoxCheck`, `PlainLoop`).
+- Where it stands (v16, ten-minute CPU matches): four wrestlers with Shadows on run at 99.8% of full speed (the original: 75% battle royal, 81% tag); Shadows Auto and singles at 100.0%.
 
 ## The ROMs
 
@@ -33,7 +34,10 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
     python3 tools/load.py build/m_br_on/load.csv --hist
     python3 tools/load.py build/m_br_on/load.csv --whatif draw=0.5,shadow=0.5,pack=0.5
     # other --lua files: tools/spans.lua (clocks per call of chosen routines), tools/same.lua (how often a wrestler's
-    # drawing repeats), tools/tiles.lua (does a skipped tile upload ever show), tools/gaps.lua, tools/rw.lua
+    # drawing repeats), tools/tiles.lua (does a skipped tile upload ever show), tools/gaps.lua, tools/rw.lua,
+    # tools/vram.lua (are the tiles a sprite shows really in video memory), tools/lateprof.lua (exact profile of
+    # late passes and on-time passes apart), tools/anat.lua (what each pass did, by counts of the patch's labels)
+    python3 tools/boxtest.py build/sfpwxp-en.sfc             # the box rule against the original's arithmetic, offline
 
     python3 tools/coretest.py build/sfpwxp-en.sfc br --core bsnes       # speed in bsnes / snes9x (libretro)
     python3 tools/nav.py build/sfpwxp-en.sfc --load STATE down down start   # step through menus, a screenshot per press
@@ -54,10 +58,12 @@ An improvement hack of *Super Fire Pro Wrestling X Premium* (Human, 1996, Super 
 - The patch keeps its notes on what it drew last pass in the two unused bytes after each staged size word (`$03A0 + 4n`); `tools/gaps.lua` showed nothing in the game reads or writes them. `tools/equiv.lua` leaves them out of its compare and its restore.
 - In the sprite code, `$82`-`$83` are used by the tile upload arithmetic. Scratch that looks free in one routine may not be in the next; check `src/speed.asm` for every use before taking a direct page byte.
 - The checking ROM's compare has to set aside calls an interrupt landed in: the NMI, and the timer IRQ too.
-- Free space the patch uses (checked blank by `tools/build.py`): `$C1:6F03`-`$7FFF` (sprite routines; nearly full in the checking build), `$C1:E4D6`-`$FFFF` (shadows, referee, edge sprites), `$C5:44F4` (5,207 bytes: packing, and the bit table below), `$C5:33DB` (3,745 bytes: vblank upload, nearly full). Code the object loop calls has to be in bank `$C1`.
+- Free space the patch uses (checked blank by `tools/build.py`): `$C1:6F03`-`$7FFF` (sprite routines; nearly full in the checking build), `$C1:E4D6`-`$FFFF` (shadows, referee, edge sprites), `$C5:44F4` (5,207 bytes: packing, and the bit table below), `$C5:33DB` (3,745 bytes: vblank upload, nearly full), `$D5:C220` (15,840 bytes: the poses' boxes, full). The object loop's hooks are `JSR`s, so what they call has to start in bank `$C1`; the short loops are in `$C5` and are reached and left with `JML` (the data bank stays `$81`).
 - `tools/build.py` writes `build/layerorder.asm` from the ROM before assembling: a bit per pose saying its sprite list is already in layer order, which lets the hold routine go through it once. 13,030 of 13,808 poses are.
 - A wrestler's pose (`$B0,X`) only changes on a pass that also gives him a tile upload list (`$C1:1636`, `$C1:0766`). His graphics bases (`$C6`-`$D7,X`, set by `$C1:0B1E`) can change without one, and kind 7's graphics are in RAM (`$7E:8000` up), not ROM.
 - Bank `$7F` is in use by the game, all of it. The spare RAM the patch has is the gap bytes and nothing else so far.
-- `tools/campaign.sh TAG [frames]` runs the checking ROM over eight kinds of match at once; do it for every build before trusting it. `tools/unused.lua` is too slow to finish as written (it asks for the CPU state on every RAM access).
+- `tools/campaign.sh TAG [frames]` runs the checking ROM over eight kinds of match at once; do it for every build before trusting it. It builds from the source as it is when it starts, unless `build/sfpwxp-test-TAG.sfc` is already there: put one there first if the source is going to be edited while a benchmark ahead of it in the queue runs.
+- A pose has one tile list and three offset lists (the wrestler's build picks one, `$AC,X` = 0, `$22`, `$44`); no pose has more than 16 sprites. Outside the ring a hold gets `$3000` on layer 0 and the ropes' test between `$3000` and `$2000` on layers 1 and 2; one figure gets `$3000`/`$2000`/`$1000` by layer and no test.
+- The ropes' test hardly ever splits a wrestler (about 1 redraw in 100), so the emulator check sees few such cases. `tools/boxtest.py` is what covers the rule's edges; run it after any change to `BoxCheck` or `tools/boxes.py`. `tools/unused.lua` is too slow to finish as written (it asks for the CPU state on every RAM access).
 - asar: a branch to a label more than 127 bytes off fails at build time, and macro-local labels show up in the symbol file as `:macro_N_name`.
 - Run long jobs in the background and wait for their notification; don't run more than about eight emulators at once or the exact profiler times out.
