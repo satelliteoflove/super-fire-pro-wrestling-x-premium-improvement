@@ -109,6 +109,12 @@ I made this patch with Claude, Anthropic's AI model, working in Claude Code. Cla
 reverse engineering and wrote the patch's code and its build and test tools. I set the goals and
 decided where to stop.
 
+## License
+
+The patch's source, the tools and the documents in this repository are under the MIT license (see
+`LICENSE`), so you're free to use them, change them and build on them. That covers only what's in
+this repository. The game belongs to its owners, and the translation is Brian's.
+
 ## Thanks
 
 Thanks to SCD, who asked on RHDN whether the slowdown could be fixed, and to Brian and the
